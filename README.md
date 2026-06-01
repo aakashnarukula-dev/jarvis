@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are scaffolded and tested (**176 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are scaffolded and tested (**204 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -13,13 +13,16 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 
 - **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
   with loop-detection so it never spins.
-- **24 tools** across the speed/abstraction ladder:
-  - *local:* `read_file` `write_file` `edit_file` `list_dir` `shell` `run_python`
+- **31 tools** (+ any MCP servers) across the speed/abstraction ladder:
+  - *local:* `read_file` `write_file` `edit_file` `apply_patch` `list_dir` `shell` `run_python`
+  - *jobs:* `process_start` `process_list` `process_logs` `process_stop` (background, non-blocking)
+  - *web:* `web_search` `web_fetch`
   - *Mac apps:* `open_app` `notify` `create_note` `calendar_event` `send_imessage`
   - *context:* `clipboard_read` `clipboard_write` `active_app`
   - *browser (DOM):* `browser_open` `browser_do`
   - *computer-use (pixels):* `screenshot` `click` `type_text` `key_press`
   - *Google API (Tier-0 fast path):* `gmail_search` `gmail_send` `calendar_list` `calendar_create`
+  - *MCP:* any tool from servers listed in `~/.jarvis/mcp.json` (the whole MCP ecosystem)
 - **Model router** (`router.py`) — any LLM via LiteLLM (local Ollama / cloud),
   cheap→strong escalation.
 - **Safety** (`safety.py`) — catastrophic pre-filter (`rm -rf /`, `DROP TABLE`…),
@@ -71,8 +74,22 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 ## Test
 
 ```bash
-pytest          # 176 tests
+pytest          # 204 tests
 ```
+
+## Vs OpenClaw / Hermes
+
+Benchmarked against OpenClaw and NousResearch Hermes. Jarvis already **matches or
+exceeds** them on safety tiers + audit, sqlite self-learning (playbooks + skill
+library), the fast-path tool-tier ladder, AX-tree-first perception, and LiteLLM
+routing. Gaps **closed** in this round: first-class `web_search`/`web_fetch`,
+`apply_patch` multi-hunk diffs, a background `process` manager, and **MCP client
+support** (use the whole MCP tool ecosystem).
+
+**Backlog (deferred, prioritized):** inbound multi-channel chat (WhatsApp/Telegram/
+Slack), vector/semantic memory (embeddings RAG over today's keyword search),
+grammar-constrained decoding + JSON-repair loop for rock-solid tool calls on small
+local models, a tool-use eval harness, and a plugin/skills marketplace.
 
 ## Status — what's live vs needs setup
 

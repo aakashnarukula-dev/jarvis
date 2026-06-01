@@ -23,7 +23,8 @@ def _detect_models() -> tuple[str, str]:
                 strong or "anthropic/claude-opus-4-8")
     if os.environ.get("OPENAI_API_KEY"):
         return (cheap or "gpt-4o-mini", strong or "gpt-4o")
-    local = os.environ.get("JARVIS_OLLAMA_MODEL", "ollama/llama3.2")
+    # ollama_chat/ (not ollama/) is the chat endpoint LiteLLM uses for tool calling.
+    local = os.environ.get("JARVIS_OLLAMA_MODEL", "ollama_chat/llama3.2")
     return (cheap or local, strong or local)
 
 

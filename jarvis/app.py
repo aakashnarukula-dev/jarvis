@@ -57,6 +57,29 @@ def _register_optional(bus: ToolBus) -> None:
                   CalendarListTool(), CalendarCreateTool()]
     except Exception:
         pass
+    try:
+        from jarvis.tools.web import WebFetchTool, WebSearchTool
+        tools += [WebSearchTool(), WebFetchTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.patch import ApplyPatchTool
+        tools += [ApplyPatchTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.process import (
+            ProcessListTool, ProcessLogsTool, ProcessStartTool, ProcessStopTool,
+        )
+        tools += [ProcessStartTool(), ProcessListTool(),
+                  ProcessLogsTool(), ProcessStopTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.mcp import load_mcp_tools
+        tools += load_mcp_tools()  # [] unless ~/.jarvis/mcp.json + mcp SDK present
+    except Exception:
+        pass
     for t in tools:
         bus.register(t)
 
