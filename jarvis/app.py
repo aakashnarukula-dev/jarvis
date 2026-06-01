@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from jarvis.agent import Agent
 from jarvis.config import HOME, Config
+from jarvis.embeddings import Embedder
 from jarvis.fastpath import MacroCache
 from jarvis.learning import Reflection
 from jarvis.memory import Memory
@@ -102,7 +103,7 @@ def build_agent(config: Config | None = None, auto_approve: bool = False, *,
     config = config or Config()
     config.auto_approve = auto_approve
     router = ModelRouter(config)
-    memory = Memory(config)
+    memory = Memory(config, embedder=Embedder())
     skills = SkillManager(config)
 
     bus = default_bus(config)

@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**231 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**237 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -28,9 +28,10 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
   cheap→strong escalation.
 - **Safety** (`safety.py`) — catastrophic pre-filter (`rm -rf /`, `DROP TABLE`…),
   ASK/AUTO tiers, JSONL audit at `~/.jarvis/audit.jsonl`.
-- **Memory + self-learning** (`memory.py` `learning.py` `preferences.py`) — SQLite
-  history/facts/prefs, reflection→playbooks, compile-verified skill library, and a
-  confidence gate so it answers its own clarifying questions over time.
+- **Memory + self-learning** (`memory.py` `embeddings.py` `learning.py`) — SQLite
+  history/facts/prefs with **semantic (embeddings) fact recall** — meaning-based, so
+  "what industry am I in" finds "I work in fintech" — and keyword fallback;
+  reflection→playbooks; compile-verified skill library.
 - **Orchestrator** (`orchestrator.py`) — decompose → parallel workers → summaries-only merge.
 - **Fast-path** (`fastpath.py`) — tool-tier ladder, loop guard, macro cache.
 - **Proactivity** (`proactivity.py`) — scheduler, watch-folders, reminders, quiet hours.
@@ -50,6 +51,8 @@ pip install -e ".[dev]"
 ### Pick a brain
 - **Local (free, private, default):** `brew install ollama && ollama pull llama3.2`
 - **Cloud:** `export ANTHROPIC_API_KEY=...` or `export OPENAI_API_KEY=...`
+- **Semantic memory (optional, local):** `ollama pull nomic-embed-text` — meaning-based
+  fact recall; without it, memory falls back to keyword search.
 
 ### Optional capability extras
 ```bash
@@ -76,7 +79,7 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 ## Test
 
 ```bash
-pytest          # 231 tests
+pytest          # 237 tests
 ```
 
 ## Vs OpenClaw / Hermes
@@ -89,9 +92,9 @@ routing. Gaps **closed** in this round: first-class `web_search`/`web_fetch`,
 support** (use the whole MCP tool ecosystem).
 
 **Backlog (deferred, prioritized):** inbound multi-channel chat (WhatsApp/Telegram/
-Slack), vector/semantic memory (embeddings RAG over today's keyword search),
-grammar-constrained decoding + JSON-repair loop for rock-solid tool calls on small
-local models, a tool-use eval harness, and a plugin/skills marketplace.
+Slack), grammar-constrained decoding + JSON-repair loop for rock-solid tool calls on
+small local models, a tool-use eval harness, and a plugin/skills marketplace.
+*(Done: semantic/vector memory — see Memory above. Declined: Docker sandbox — personal use.)*
 
 ## Status — what's live vs needs setup
 
