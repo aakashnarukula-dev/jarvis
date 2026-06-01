@@ -1,0 +1,146 @@
+# Jarvis — Local Autonomous Mac Agent — Design
+
+**Date:** 2026-06-01
+**Status:** Approved (brainstorming) — north-star architecture
+**Working name:** Jarvis (rename anytime)
+
+---
+
+## 1. One-line summary
+
+An always-on macOS menubar daemon you control by voice or text. It reasons, picks tools, acts on your Mac, asks before risky things, remembers, learns from corrections, and can fan out parallel workers for big jobs. All data, tools, memory, and audio stay **local**; the only outbound traffic is LLM reasoning text — and only when a cloud model is actually needed.
+
+## 2. Goals & non-goals
+
+**Goals**
+- Operate the Mac like a human: read/edit files, run code, control apps, email, messaging.
+- Connect to *any* LLM (local Ollama + cloud) and route per task.
+- Safe by default: ask before irreversible/outward actions; defend against poisoned input.
+- Remember and self-improve: learn from corrections, build a reusable skill library.
+- Parallelize big jobs via an orchestrator + isolated workers.
+- Voice-first "Jarvis" UX, fully local audio.
+- Best + cheapest + fastest at every decision (user's universal rule).
+
+**Non-goals (honest limits)**
+- **Not 100% accurate.** Irreducible LLM error rate. Target = high accuracy on repeated tasks + *safe failure* (ask when unsure), not perfection.
+- **Not "everything on day one."** Capabilities ship in reliability tiers; fragile UI automation (computer-use) is supervised first.
+- **Not multi-device** (phone/watch) in v1 — deferred.
+- Privacy caveat: when a *cloud* model is used, the task context it reasons over does leave the Mac. "Local" = code/tools/memory/audio local; reasoning text is the only thing that can egress, and only to the LLM endpoint.
+
+## 3. Decisions locked in brainstorming
+
+| Area | Decision |
+|---|---|
+| Brain | Hybrid routed via LiteLLM — local Ollama for private/simple, cloud for hard reasoning. Cheapest capable model; escalate only when needed. |
+| Scope | "Everything" via a pluggable **tool bus**, sorted by reliability tier. |
+| Autonomy | Tiered + **learns approvals** (graduated autonomy). |
+| Voice | Two-way **fully local** — Whisper.cpp STT + local TTS. Push-to-talk first; wake-word later. |
+| Parallelism | Orchestrator + isolated workers (hub-and-spoke), summaries-only returns, scope-fenced. |
+| Foundation | Thin custom core we own + best-of-breed libraries. Python, Apple Silicon. |
+
+## 4. Architecture — 11 components
+
+### #1 Daemon + menubar app
+Always-on process. Mic, hotkey, status light, audit view, and a **global kill switch** that instantly revokes tool permissions and halts all workers/queues.
+
+### #2 Voice I/O (local)
+Whisper.cpp STT + local TTS (macOS `say` or Piper for nicer voice). Push-to-talk hotkey in v1; "Hey Jarvis" wake-word later. **No audio leaves the Mac.** Spoken read-back confirmation for high-stakes actions. (Barge-in/persona polish deferred.)
+
+### #3 Agent core (the loop)
+The brain we own: `reason → plan → pick tool → act → observe → repeat`. Owns system prompt and tool-calling protocol. Supports **Plan Mode**: present the plan for approval before acting.
+
+### #4 Model router (LiteLLM)
+One interface to *any* model — local Ollama + cloud Claude/GPT. Routing policy:
+- Classify task → pick **cheapest model strong enough**; escalate on difficulty or failure.
+- Sensitive/simple tasks pinned to the **local** model so data never leaves.
+- **Failover:** provider 429/503/timeout → retry w/ backoff → fall back to backup provider/local. Circuit breaker on a failing provider.
+
+### #5 Tool bus
+The "does everything" engine. Each tool = `{name, description-for-LLM, input schema, risk level, run()}`. Reliability tiers:
+- **Tier 1 (ship early, rock solid):** files, shell, run/write/fix code, browser (Playwright), AppleScript apps (Mail, Notes, Calendar, Finder, Messages).
+- **Tier 2 (API-backed):** Gmail, Google Calendar.
+- **Tier 3 (works but fragile, supervised):** **computer-use** (screenshot + click) — universal fallback for any no-API app (e.g. WhatsApp). Prefer accessibility-tree/DOM over raw pixels where available.
+- Extensible forever via **user-defined skills** (SKILL.md-style) and **MCP** plugin catalog.
+
+### #6 Safety layer (hardened)
+Every tool call passes a policy gate.
+- **Risk tiers:** read-only/reversible → auto; irreversible/outward (send, delete, push, pay, post) → **ask**. Learns user's always-approve patterns and stops asking those specific cases (graduated autonomy).
+- **Prompt-injection defense (top real-world risk):** content the agent *reads* (web pages, emails, files) is treated as **untrusted data, never instructions**. Injection classifier + structured-output extraction. Assume residual risk → defense-in-depth, not one fix.
+- **Egress control:** default-deny network. Only the LLM API endpoint + an explicit allowlist may leave the Mac — this is what *operationally enforces* the local-first promise. Block secrets-in-URLs; recipient allowlist for sends.
+- **Deterministic pre-filters:** hard-block catastrophic patterns (`rm -rf`, `DROP TABLE`, fork bombs) *before* the LLM, not after.
+- **Secrets:** vault; keys never enter prompts or logs. Agent has its own identity, not a reused user token.
+- **Limits:** rate limits, per-run cost/time caps, tool-chain depth + retry caps, circuit breakers (anti runaway-loop / "denial-of-wallet").
+- **Reversibility:** dry-run / action preview (show exact params); file edits in isolated copies/worktrees; one-click rollback; quarantine-on-interrupt.
+- Full immutable **audit log** (who/what/when/why), PII/secrets redacted.
+
+### #7 Memory + self-learning (upgraded)
+All local, private embeddings.
+- **Working memory:** current conversation, tool outputs, active goals.
+- **Long-term:** local vector store (semantic) + hybrid retrieval (semantic + keyword + rerank). Facts + preferences.
+- **Procedural / skill library:** learned skills stored as **tested code** (not just text), self-verified with unit tests before registration; reused on similar tasks. "Teach Mode" = demonstrate once → new skill.
+- **Reflection loop:** after each task, record what worked/failed and the user's correction → distill a playbook. **Reflection is always paired with verification** — self-correction only helps when the result is externally checked.
+- **Staleness/conflict handling (the known-hard part):** on write, semantic-compare to existing memory and decide add/update/delete/no-op; timestamp facts; forgetting/decay for stale low-value items; dedup; strip secrets (memory-poisoning defense).
+- Async writes (keep persistence off the response latency path).
+
+### #8 Orchestrator (parallel agents)
+For big jobs: planner decomposes into independent subtasks → launches N workers concurrently (each = core loop + tools + own scratch/worktree) → monitors → merges. Hub-and-spoke (no peer mesh). **Workers return summaries only**, not full transcripts (~50% faster, avoids context bloat). Orchestrator owns shared-file writes (scope-fencing). Per-run token/cost **budget cap** (multi-agent burns ~15× tokens). Watches for workers disagreeing on shared facts.
+
+### #9 Dashboard (local web UI on localhost)
+Glass cockpit: live action timeline (done/running/blocked/upcoming), inline approve/deny prompts, audit log, **live cost display + budget alerts**, trace replay. Interrupt/steer mid-task; resume-from-checkpoint.
+
+### #10 Perception / Context *(new)*
+- Active-app / front-window / selection awareness — "do this with what I'm looking at."
+- Clipboard, calendar, location context.
+- OCR/vision for PDFs, images, charts.
+- Feeds context into the planner so commands can be terse.
+
+### #11 Proactivity / Triggers *(new)*
+- Schedule/cron jobs, event triggers, watch-folders, reminders/follow-ups.
+- Notifications on completion/failure/needs-input; **quiet hours** to avoid nagging.
+- Turns it from "answers when asked" into a real assistant.
+
+## 5. Data flow
+
+```
+voice/text in
+  → Whisper STT (local)
+  → planner (+ perception/context #10, + retrieved memory #7)
+  → [simple: core loop #3] | [big: orchestrator #8 fans out workers]
+  → each proposed action → safety gate #6 (auto | ask | block)
+  → tool #5 runs (Tier1/2/3) → observe result → loop
+  → reflection writes memory #7
+  → TTS / text reply (+ dashboard #9 live trace)
+```
+
+## 6. Privacy boundary
+
+Disk, tools, memory, audio = **100% local**, enforced by egress control (#6). The only permitted outbound is an LLM API call, and only when the router picks a cloud model. Local-routable tasks never leave the Mac. When a cloud model is used, the UI surfaces that the task text went to the provider — no silent leaks.
+
+## 7. Error handling
+
+Tool errors fed back to the agent to retry/adjust → repeated failure escalates the model or asks the user. Irreversible actions always gated. Provider outages → failover (#4). Offline → degraded mode on local model. Everything logged; kill switch halts all workers; file changes revertible via worktrees.
+
+## 8. Testing strategy
+
+TDD on the must-not-fail parts: core loop, tool registry, **risk classifier** (most safety-critical), egress gate, memory write/conflict logic. Computer-use is inherently fragile → supervised + record/replay first, never trusted unattended early. Memory eval against recall/staleness benchmarks.
+
+## 9. Tech stack (proposed)
+
+Python 3.12, macOS Apple Silicon. LiteLLM (model routing), Ollama (local models), Whisper.cpp / pywhispercpp (STT), Piper or `say` (TTS), Playwright (browser), `osascript` (AppleScript apps), pyautogui/cliclick + screenshots (computer-use), local vector store (Chroma or sqlite-vec) + local embeddings, FastAPI + small web UI (dashboard), `rumps` (menubar), Google API client (Gmail/Calendar). Final library picks confirmed per-spec under the best+cheapest+fastest rule.
+
+## 10. Build order — each its own spec → plan → build
+
+1. **Spec 1 (first):** core loop + tool bus + model router + Tier-1 tools (files, shell, code) + safety gate (risk tiers, deterministic pre-filters, egress default-deny, audit log) + minimal memory + text interface. → real, safe, useful agent, fast.
+2. **Spec 2:** memory + self-learning (reflection, skill library, staleness handling).
+3. **Spec 3:** voice (Whisper + TTS) + menubar daemon + kill switch.
+4. **Spec 4:** orchestrator + parallel workers + budget caps.
+5. **Spec 5:** remaining tools (browser, Mac apps, Gmail, computer-use, perception #10) + proactivity #11 + dashboard #9.
+
+Everything requested lands by Spec 5; Spec 1 is usable much sooner.
+
+## 11. Deferred (explicitly out of scope for now)
+
+- Multi-device continuity (phone/watch/handoff).
+- Voice barge-in, acoustic echo cancellation, persona/tone polish.
+- Wake-word (push-to-talk first).
+- Fine-tuning/LoRA personalization (in-context personalization first).
