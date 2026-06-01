@@ -165,6 +165,11 @@ def default_bus(config: Config) -> ToolBus:
 
 def build_agent(config: Config | None = None, auto_approve: bool = False, *,
                 learn: bool = True, include_delegate: bool = True) -> Agent:
+    try:
+        from jarvis.secrets import load_into_env
+        load_into_env()  # pull stored credentials (Keychain) into env before model detection
+    except Exception:
+        pass
     config = config or Config()
     config.auto_approve = auto_approve
     router = ModelRouter(config)

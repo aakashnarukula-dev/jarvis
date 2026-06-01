@@ -6,7 +6,8 @@ requires-python = ">=3.11"
 dependencies = ["litellm>=1.40"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "textual>=0.60", "rich>=13", "pypdf>=4"]
+dev = ["pytest>=8", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "textual>=0.60", "rich>=13", "pypdf>=4", "keyring>=24"]
+secrets = ["keyring>=24"]
 pdf = ["pypdf>=4"]
 tui = ["textual>=0.60", "rich>=13"]
 dashboard = ["fastapi>=0.110", "uvicorn>=0.29"]

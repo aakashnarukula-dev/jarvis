@@ -158,3 +158,71 @@ def test_api_contacts_google_failure_is_swallowed(tmp_path, monkeypatch):
     resp = _client(tmp_path).get("/api/contacts")
     assert resp.status_code == 200
     assert resp.json()["google"] == []
+
+
+# --- secrets --------------------------------------------------------------
+
+_SECRETS: dict[str, str] = {}
+
+
+class _FakeSecretStore:
+    def __init__(self, service=None):
+        pass
+
+    def set(self, name, value):
+        _SECRETS[name] = value
+
+    def get(self, name):
+        return _SECRETS.get(name)
+
+    def delete(self, name):
+        _SECRETS.pop(name, None)
+
+    def has(self, name):
+        return name in _SECRETS
+
+    def list_names(self):
+        return sorted(_SECRETS)
+
+
+@pytest.fixture
+def secrets_env(tmp_path, monkeypatch):
+    _SECRETS.clear()
+    module = types.ModuleType("jarvis.secrets")
+    module.SecretStore = _FakeSecretStore
+    monkeypatch.setitem(sys.modules, "jarvis.secrets", module)
+    return _client(tmp_path)
+
+
+def test_secrets_page_serves_html(secrets_env):
+    resp = secrets_env.get("/secrets")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "Keychain" in resp.text
+
+
+def test_api_secrets_lists_names_only(secrets_env):
+    _SECRETS["ANTHROPIC_API_KEY"] = "sk-super-secret-value"
+    resp = secrets_env.get("/api/secrets")
+    assert resp.status_code == 200
+    assert resp.json() == {"names": ["ANTHROPIC_API_KEY"]}
+    assert "sk-super-secret-value" not in resp.text
+
+
+def test_api_secrets_set_then_remove(secrets_env):
+    add = secrets_env.post(
+        "/api/secrets/set",
+        json={"name": "TELEGRAM_BOT_TOKEN", "value": "top-secret-token"},
+    )
+    assert add.status_code == 200
+    assert add.json()["ok"] is True
+    assert "TELEGRAM_BOT_TOKEN" in add.json()["names"]
+    assert "top-secret-token" not in add.text
+
+    listed = secrets_env.get("/api/secrets").json()
+    assert "TELEGRAM_BOT_TOKEN" in listed["names"]
+
+    rm = secrets_env.post("/api/secrets/remove", json={"name": "TELEGRAM_BOT_TOKEN"})
+    assert rm.status_code == 200
+    assert rm.json()["ok"] is True
+    assert "TELEGRAM_BOT_TOKEN" not in rm.json()["names"]

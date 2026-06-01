@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**408 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**420 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -47,7 +47,10 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
   driving the bars widget (`docs/mockups/voice-hud-mock.html`), menubar daemon.
 - **Perception** (`perception.py`) — AX-tree-first (fast), screenshot/OCR fallback.
 - **Dashboard** (`dashboard.py`) — local web cockpit: live audit timeline + status + cost,
-  and a **Contacts manager** (`/contacts`) to pick WhatsApp friends from Google Contacts.
+  a **Contacts manager** (`/contacts`) to pick WhatsApp friends from Google Contacts, and a
+  **Secrets manager** (`/secrets`) to store credentials in the macOS Keychain (write-only).
+- **Secrets** (`secrets.py`) — credentials live in the **macOS Keychain** (encrypted at rest),
+  never a plaintext file; loaded into the env at startup so the agent can log in when asked.
 
 ## Setup
 
@@ -88,7 +91,17 @@ python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedul
 python -m jarvis telegram     # text Jarvis from your phone (set TELEGRAM_BOT_TOKEN)
 python -m jarvis whatsapp      # WhatsApp Web: reply to allowlisted friends (scan QR once)
 python -m jarvis voice        # menubar push-to-talk: click Listen -> speak -> it acts + replies
+python -m jarvis secret set ANTHROPIC_API_KEY   # store a credential in the macOS Keychain (hidden input)
+python -m jarvis secret list                    # list credential NAMES (never values)
 ```
+
+### Credentials (secure, local)
+Store API keys / tokens / logins in the **macOS Keychain** — encrypted at rest, tied to your
+login, never a plaintext file. Add them via the dashboard **`/secrets`** page or the CLI above;
+they're loaded into the environment at startup so the agent uses them when you ask. Names are
+listable; **values are write-only and never displayed**. Honest boundary: anything running as
+you (including the agent) can read them — Keychain protects against disk theft, backups, and
+other users, not against your own code, so keep the approval gate on for outward actions.
 
 **Coder font:** the TUI inherits your terminal's font — set it to **JetBrains Mono**
 or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono itself.
@@ -96,7 +109,7 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 ## Test
 
 ```bash
-pytest          # 408 tests
+pytest          # 420 tests
 ```
 
 ## Vs OpenClaw / Hermes

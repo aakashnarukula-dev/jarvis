@@ -5,12 +5,37 @@ import sys
 
 def main() -> None:
     args = sys.argv[1:]
+    try:
+        from jarvis.secrets import load_into_env
+        load_into_env()  # make stored Keychain credentials available to every command
+    except Exception:
+        pass
     if not args:
         cmd = "tui"
     elif args[0].startswith("-"):
         cmd = "repl"  # bare flags (--auto/--learn) drive the plain REPL
     else:
         cmd = args[0]
+
+    if cmd == "secret":
+        import getpass
+        from jarvis.secrets import SecretStore
+        store = SecretStore()
+        sub = args[1] if len(args) > 1 else "list"
+        if sub == "set":
+            name = args[2] if len(args) > 2 else input("name: ").strip()
+            value = getpass.getpass(f"value for {name} (hidden, stored in Keychain): ")
+            store.set(name, value)
+            print(f"stored {name} in the macOS Keychain")
+        elif sub in ("rm", "remove", "delete"):
+            store.delete(args[2])
+            print(f"removed {args[2]}")
+        elif sub == "list":
+            names = store.list_names()
+            print("\n".join(names) if names else "(no credentials stored)")
+        else:
+            print("usage: python -m jarvis secret set|list|rm <NAME>")
+        return
 
     if cmd == "tui":
         try:
