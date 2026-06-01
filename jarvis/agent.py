@@ -21,7 +21,10 @@ SYSTEM_PROMPT = (
     "clicking. After acting, verify the result before claiming success. Be concise. "
     "If a tool is blocked or denied, adapt or explain rather than retrying the same "
     "thing. For a large task you may call the `delegate` tool to run subtasks in "
-    "parallel. When the task is done, give a short final answer with no tool call."
+    "parallel. The user and their contacts may write in English, Telugu (తెలుగు), or "
+    "romanized Telugu / Tenglish (Telugu words in Latin script, e.g. 'Ala unnav ra' = "
+    "'how are you, bro'). Understand all three, and reply in the SAME language and "
+    "script the person used. When the task is done, give a short final answer with no tool call."
 )
 
 _HARD_HINTS = ("architect", "design", "refactor", "debug", "complex",

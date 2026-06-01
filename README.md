@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**312 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**384 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -13,12 +13,15 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 
 - **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
   with loop-detection so it never spins.
-- **44 tools** (+ any MCP servers) across the speed/abstraction ladder:
+- **58 tools** (+ any MCP servers) across the speed/abstraction ladder:
   - *self/agent:* `remember` `save_skill` `delegate` (parallel sub-agents) `use_skill`
   - *fast screen (AX, local ~40ms):* `read_screen` `click_element` `type_into` — see + act on
     native UI by label via the Accessibility tree, no screenshots/pixels
   - *perception/media:* `see` (cloud vision describe — slower fallback) `speak` `generate_image`
   - *deeplinks (Tier-0):* `flights_url` `maps_url` `calendar_event_url`
+  - *Mac control:* `applescript` (run any AppleScript) · Chrome `chrome_tabs`/`chrome_open`/`chrome_active_tab`/`chrome_run_js` · Apple Notes `notes_list`/`notes_read`/`notes_search`/`notes_append`/`create_note`
+  - *PDF:* `pdf_read` `pdf_merge` `pdf_split` `pdf_extract`
+  - *decide:* `clarify` (auto-answers from learned preferences, else asks)
   - *local:* `read_file` `write_file` `edit_file` `apply_patch` `list_dir` `shell` `run_python`
   - *jobs:* `process_start` `process_list` `process_logs` `process_stop` (background, non-blocking)
   - *web:* `web_search` `web_fetch`
@@ -81,6 +84,7 @@ python -m jarvis repl --auto --learn   # REPL: auto-approve + reflect into playb
 python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit: live audit + cost meter)
 python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedule.json)
 python -m jarvis telegram     # text Jarvis from your phone (set TELEGRAM_BOT_TOKEN)
+python -m jarvis whatsapp      # WhatsApp Web: reply to allowlisted friends (scan QR once)
 python -m jarvis voice        # menubar push-to-talk: click Listen -> speak -> it acts + replies
 ```
 
@@ -124,6 +128,9 @@ cross-platform, RL-training.)*
 | Fast AX screen perception + action (`read_screen`/`click_element`/`type_into`) | **Live + verified** — ~40 ms local AX read, 220 clickable elements with coords; clicks by label, no pixels/cloud. |
 | Computer-use pixel fallback (pyautogui) | Installed; for apps with no Accessibility tree. |
 | Telegram chat | **Live** — `python -m jarvis telegram` + `TELEGRAM_BOT_TOKEN`. |
+| Multilingual (English / Telugu / Tenglish) | **Live** — whisper-small STT is multilingual; brain instructed to understand + reply in the sender's language/script. |
+| WhatsApp (reply to allowlisted friends) | **Built, best-effort** — WhatsApp Web (Playwright); unofficial/fragile, needs QR login + `WHATSAPP_ALLOWED_CONTACTS`; DOM selectors may need live tuning. |
+| Mac control / Chrome / Apple Notes / PDF tools | **Live** (Claude-desktop parity) — `applescript`, `chrome_*`, `notes_*`, `pdf_*`. |
 | Safety: prompt-injection defense + egress allowlist | **Live** — fetched content wrapped/flagged; outbound blocked off-allowlist. |
 | Gmail/Calendar API | Interface ready; needs `.[google]` + OAuth creds. |
 | Vector memory, wake-word, multi-device | Deferred (Spec backlog). |

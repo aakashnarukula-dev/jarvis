@@ -119,6 +119,32 @@ def _register_optional(bus: ToolBus) -> None:
         tools += [ReadScreenTool(), ClickElementTool(), TypeIntoTool()]
     except Exception:
         pass
+    try:
+        from jarvis.tools.applescript import RunAppleScriptTool
+        tools += [RunAppleScriptTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.chrome import (
+            ChromeActiveTabTool, ChromeListTabsTool, ChromeOpenTool, ChromeRunJSTool,
+        )
+        tools += [ChromeListTabsTool(), ChromeActiveTabTool(), ChromeOpenTool(), ChromeRunJSTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.notes import (
+            NotesAppendTool, NotesListTool, NotesReadTool, NotesSearchTool,
+        )
+        tools += [NotesListTool(), NotesReadTool(), NotesSearchTool(), NotesAppendTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.pdf import (
+            PdfExtractPagesTool, PdfMergeTool, PdfReadTool, PdfSplitTool,
+        )
+        tools += [PdfReadTool(), PdfMergeTool(), PdfSplitTool(), PdfExtractPagesTool()]
+    except Exception:
+        pass
     for t in tools:
         bus.register(t)
 

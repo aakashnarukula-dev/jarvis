@@ -34,6 +34,17 @@ def main() -> None:
             print(f"telegram unavailable: {e}")
             print("set TELEGRAM_BOT_TOKEN (from @BotFather) and "
                   "TELEGRAM_ALLOWED_CHAT_IDS=<your chat id>")
+    elif cmd == "whatsapp":
+        from jarvis.app import build_agent
+        from jarvis.channels.whatsapp import WhatsAppChannel
+        agent = build_agent(auto_approve=True)
+        try:
+            print("Jarvis on WhatsApp Web — scan the QR once if prompted. Ctrl-C to stop.")
+            WhatsAppChannel().run(lambda text: agent.run(text))
+        except Exception as e:
+            print(f"whatsapp unavailable: {e}")
+            print("needs: pip install -e \".[browser]\" && playwright install chromium; "
+                  "set WHATSAPP_ALLOWED_CONTACTS=<names> and WHATSAPP_AUTO_SEND=true to auto-reply")
     elif cmd in ("schedule", "daemon"):
         from jarvis.daemon import ProactiveDaemon
         d = ProactiveDaemon()
