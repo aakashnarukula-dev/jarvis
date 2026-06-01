@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Jarvis — Voice Widget Mock (Air Prompt size)</title>
+<style>
+  :root{
+    --cyan:#73d9ff; --cyan-core:#46e8ff; --violet:#9b8cff; --amber:#ffd27a;
+    --txt:#dbeeff; --muted:#7d92ab;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;
+    color:var(--txt);
+    background:
+      radial-gradient(1000px 600px at 70% 0%, #20324a 0%, transparent 55%),
+      radial-gradient(900px 600px at 20% 100%, #2a1d44 0%, transparent 55%),
+      linear-gradient(160deg,#0a1120,#0b0e18 60%,#070a12);
+    min-height:100vh; overflow:hidden;
+  }
+  /* faux macOS menu bar */
+  .menubar{position:fixed;top:0;left:0;right:0;height:26px;display:flex;align-items:center;
+    gap:18px;padding:0 14px;background:rgba(8,12,20,.55);backdrop-filter:blur(20px);
+    -webkit-backdrop-filter:blur(20px);border-bottom:1px solid rgba(255,255,255,.05);
+    font-size:12.5px;color:#c8d6e6;z-index:50}
+  .menubar .left{font-weight:600}
+  .menubar .spacer{flex:1}
+  .menubar .tray{display:flex;align-items:center;gap:14px;color:#aebccd}
+  /* the menubar-resident mini widget */
+  .tray-widget{display:flex;align-items:center;gap:6px;padding:2px 8px;border-radius:8px;
+    background:rgba(70,232,255,.08);border:1px solid rgba(70,232,255,.18);cursor:pointer}
+  .tray-widget canvas{width:26px;height:14px;display:block}
+  .tray-widget .t{font-size:11px;color:var(--cyan)}
+
+  .stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  .stage[data-pos="top"]{align-items:flex-start;padding-top:40px}
+
+  /* THE WIDGET — Air Prompt form factor: ~260 x 52 pill, borderless, floating */
+  .widget{
+    width:260px; min-height:52px; border-radius:22px; padding:0 14px;
+    display:flex; align-items:center; gap:11px;
+    background:rgba(13,18,28,.72);
+    border:1px solid rgba(255,255,255,.08);
+    box-shadow:0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter:blur(26px) saturate(150%); -webkit-backdrop-filter:blur(26px) saturate(150%);
+    transition:border-color .35s, box-shadow .35s, min-height .3s;
+    position:relative;
+  }
+  .widget.active{ border-color:rgba(70,232,255,.55);
+    box-shadow:0 18px 50px rgba(0,0,0,.55), 0 0 24px rgba(70,232,255,.28), inset 0 1px 0 rgba(255,255,255,.07);}
+  body[data-state="speaking"] .widget.active{border-color:rgba(255,210,122,.6);
+    box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 24px rgba(255,210,122,.28),inset 0 1px 0 rgba(255,255,255,.07)}
+  body[data-state="thinking"] .widget.active{border-color:rgba(155,140,255,.6);
+    box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 24px rgba(155,140,255,.3),inset 0 1px 0 rgba(255,255,255,.07)}
+
+  .core{width:26px;height:26px;flex:0 0 26px;border-radius:50%;position:relative;
+    background:radial-gradient(circle at 35% 30%, #1d3950, #0c1925);
+    border:1px solid rgba(255,255,255,.08)}
+  .core::after{content:"";position:absolute;inset:6px;border-radius:50%;
+    background:var(--cyan-core);opacity:.0;transition:.3s;box-shadow:0 0 14px var(--cyan-core)}
+  .widget.active .core::after{opacity:.9}
+  body[data-state="speaking"] .core::after{background:var(--amber);box-shadow:0 0 14px var(--amber)}
+  body[data-state="thinking"] .core::after{background:var(--violet);box-shadow:0 0 14px var(--violet)}
+
+  canvas.wave{width:150px;height:34px;display:block;flex:1}
+
+  .meta{display:flex;flex-direction:column;justify-content:center;min-width:46px}
+  .meta .st{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+
+  /* expanded caption (only when responding with text) */
+  .cap{width:100%;font-size:12.5px;line-height:1.4;color:var(--txt);opacity:.9;
+    padding:0 2px 12px;display:none}
+  .widget.expanded{flex-wrap:wrap;padding-top:12px;align-items:flex-start}
+  .widget.expanded .cap{display:block}
+  .widget.expanded .row1{display:flex;align-items:center;gap:11px;width:100%;padding:12px 0 8px}
+  .widget:not(.expanded) .row1{display:flex;align-items:center;gap:11px;width:100%}
+
+  /* controls */
+  .panel{position:fixed;bottom:22px;left:0;right:0;display:flex;flex-direction:column;
+    gap:11px;align-items:center;z-index:40}
+  .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  button{font:inherit;font-size:12.5px;color:var(--txt);cursor:pointer;
+    background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);
+    padding:7px 14px;border-radius:10px;transition:.16s}
+  button:hover{background:rgba(115,217,255,.1);border-color:rgba(115,217,255,.4)}
+  button.on{background:rgba(115,217,255,.16);border-color:var(--cyan);color:#eafaff}
+  .hint{color:var(--muted);font-size:11.5px;letter-spacing:.03em}
+  .sep{width:1px;background:rgba(255,255,255,.12);margin:0 4px}
+</style>
+</head>
+<body data-state="listening">
+  <div class="menubar">
+    <span class="left"> Jarvis</span>
+    <span class="spacer"></span>
+    <span class="tray">
+      <span class="tray-widget" id="tray" title="Lives in the menu bar — click to talk">
+        <canvas id="trayWave"></canvas><span class="t">listening</span>
+      </span>
+      <span>100%</span><span>Wed 9:41</span>
+    </span>
+  </div>
+
+  <div class="stage" id="stage" data-pos="center">
+    <div class="widget active" id="widget">
+      <div class="row1">
+        <div class="core"></div>
+        <canvas class="wave" id="wave"></canvas>
+        <div class="meta"><span class="st" id="st">Listening</span></div>
+      </div>
+      <div class="cap" id="cap"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row" id="states">
+      <button data-state="idle">Idle</button>
+      <button data-state="listening" class="on">Listening</button>
+      <button data-state="thinking">Thinking</button>
+      <button data-state="speaking">Speaking</button>
+    </div>
+    <div class="row">
+      <button data-pos="center" class="on" id="posC">Center</button>
+      <button data-pos="top" id="posT">Top</button>
+      <span class="sep"></span>
+      <button id="expBtn">Show reply text</button>
+      <span class="sep"></span>
+      <button id="micBtn">🎙 Use my mic</button>
+    </div>
+    <div class="hint">Same size as your Air Prompt widget (260×52). Compact pill — expands only to show a reply.</div>
+  </div>
+
+<script>
+const body=document.body, widget=document.getElementById('widget');
+const wave=document.getElementById('wave'), wctx=wave.getContext('2d');
+const tray=document.getElementById('trayWave'), tctx=tray.getContext('2d');
+const stLabel=document.getElementById('st'), cap=document.getElementById('cap');
+const trayLabel=document.querySelector('#tray .t');
+let state='listening', t=0, micOn=false, analyser=null, micData=null, expanded=false;
+
+const REST=[5,14,22,12,22,12,5];            // Air Prompt resting silhouette
+const COL={idle:'#3f5870',listening:'#46e8ff',thinking:'#9b8cff',speaking:'#ffd27a'};
+const CAP={listening:'open my screenshot app and grab the front window',
+  thinking:'planning · fastest path…',
+  speaking:'Done — screenshot saved to Desktop and copied to clipboard.',
+  idle:'say “Hey Jarvis”'};
+
+function fit(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;
+  c.width=r.width*d;c.height=r.height*d;c.getContext('2d').setTransform(d,0,0,d,0,0);}
+addEventListener('resize',()=>{fit(wave);fit(tray);});
+
+function amp(){
+  if(micOn&&analyser){analyser.getByteTimeDomainData(micData);
+    let s=0;for(let i=0;i<micData.length;i++){const v=(micData[i]-128)/128;s+=v*v;}
+    return Math.min(1,Math.sqrt(s/micData.length)*3.6);}
+  if(state==='idle')return 0.12;
+  if(state==='thinking')return 0.34+0.08*Math.sin(t*5);
+  if(state==='speaking'){const b=Math.max(0,Math.sin(t*8))*Math.max(0,Math.sin(t*2.3+1));return 0.2+0.7*b;}
+  return 0.45+0.4*Math.abs(Math.sin(t*2.4))+0.12*Math.sin(t*7);
+}
+
+function bars(ctx,c,n,maxH,gap,col,a){
+  const r=c.getBoundingClientRect(), midY=r.height/2;
+  const total=n*gap, x0=(r.width-total)/2;
+  for(let i=0;i<n;i++){
+    const rest=REST[i%REST.length]/22;                  // 0..1 silhouette
+    const live=Math.abs(Math.sin(t*6 + i*0.9))*a;
+    const h=Math.max(2, maxH*(rest*0.45 + (0.55*rest+0.25)*live*a));
+    const x=x0+i*gap, w=2;
+    ctx.fillStyle=col; ctx.shadowColor=col; ctx.shadowBlur=state==='idle'?0:8*a+3;
+    rr(ctx,x,midY-h,w,h*2,1); ctx.fill();
+  }
+  ctx.shadowBlur=0;
+}
+function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+
+function frame(){t+=0.016;const a=amp(),col=COL[state];
+  wctx.clearRect(0,0,wave.width,wave.height);
+  bars(wctx,wave,17,15,8,col,a);            // main widget: 17 bars
+  tctx.clearRect(0,0,tray.width,tray.height);
+  bars(tctx,tray,7,6,3.4,col,a);            // menubar: tiny 7 bars
+  requestAnimationFrame(frame);}
+
+function setState(s){state=s;body.dataset.state=s;
+  stLabel.textContent=s[0].toUpperCase()+s.slice(1);
+  trayLabel.textContent=s;
+  cap.textContent=CAP[s];
+  widget.classList.toggle('active', s!=='idle');
+  if(expanded){/* keep */}
+  document.querySelectorAll('#states button').forEach(b=>b.classList.toggle('on',b.dataset.state===s));}
+document.querySelectorAll('#states button').forEach(b=>b.onclick=()=>setState(b.dataset.state));
+
+document.getElementById('posC').onclick=()=>{document.getElementById('stage').dataset.pos='center';
+  posC.classList.add('on');posT.classList.remove('on');};
+document.getElementById('posT').onclick=()=>{document.getElementById('stage').dataset.pos='top';
+  posT.classList.add('on');posC.classList.remove('on');};
+
+document.getElementById('expBtn').onclick=(e)=>{expanded=!expanded;
+  widget.classList.toggle('expanded',expanded);
+  e.target.classList.toggle('on',expanded);
+  if(expanded){setState('speaking');}};
+
+document.getElementById('micBtn').onclick=async(e)=>{
+  if(micOn)return;
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ac=new (window.AudioContext||window.webkitAudioContext)();
+    const src=ac.createMediaStreamSource(stream);analyser=ac.createAnalyser();
+    analyser.fftSize=512;micData=new Uint8Array(analyser.fftSize);src.connect(analyser);
+    micOn=true;setState('listening');e.target.classList.add('on');e.target.textContent='🎙 mic live';
+  }catch(err){e.target.textContent='mic blocked';}
+};
+
+fit(wave);fit(tray);setState('listening');frame();
+</script>
+</body>
+</html>
