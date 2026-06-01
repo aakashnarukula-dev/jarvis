@@ -8,6 +8,28 @@ from jarvis.config import Config
 BANNER = "Jarvis — type a task. /auto approvals, /model switch brain, /exit quits."
 
 
+def _handle_secret(line: str) -> str:
+    """/secret list | set [NAME] | rm NAME — store credentials in the macOS Keychain."""
+    import getpass
+
+    from jarvis.secrets import SecretStore
+    store = SecretStore()
+    parts = line.split()
+    sub = parts[1] if len(parts) > 1 else "list"
+    if sub in ("set", "add"):
+        name = parts[2] if len(parts) > 2 else input("name: ").strip()
+        value = getpass.getpass(f"value for {name} (hidden, stored in Keychain): ")
+        if name and value:
+            store.set(name, value)
+            return f"🔐 stored {name} in the macOS Keychain"
+        return "cancelled"
+    if sub in ("rm", "remove", "delete") and len(parts) > 2:
+        store.delete(parts[2])
+        return f"removed {parts[2]}"
+    names = store.list_names()
+    return "credentials: " + (", ".join(names) if names else "(none)")
+
+
 def _handle_model(agent, line: str) -> str:
     """`/model` shows tiers; `/model <slug>` sets both; `/model strong <slug>` sets one."""
     parts = line.split()
@@ -54,6 +76,9 @@ def main(argv: list[str] | None = None) -> None:
         if line == "/auto":
             agent.config.auto_approve = not agent.config.auto_approve
             print(f"auto_approve = {agent.config.auto_approve}")
+            continue
+        if line.startswith("/secret"):
+            print(_handle_secret(line))
             continue
         if line.startswith("/model"):
             print(_handle_model(agent, line))

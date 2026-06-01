@@ -128,7 +128,7 @@ class JarvisTUI(App):
         log = self.query_one("#log", RichLog)
         log.write(Text(f"model {cfg.cheap_model} → {cfg.strong_model}", style=C_DIM))
         log.write(Text("risky actions prompt for approval · /auto to toggle", style=C_DIM))
-        log.write(Text("type a task, /exit to quit\n", style=C_DIM))
+        log.write(Text("/secret set NAME · /model · /auto · type a task · /exit\n", style=C_DIM))
         self.query_one("#prompt", Input).focus()
 
     def _approve(self, message: str) -> str:
@@ -147,6 +147,36 @@ class JarvisTUI(App):
         self.call_from_thread(show)
         ev.wait(timeout=120)
         return result["v"]
+
+    def _handle_secret(self, text: str) -> None:
+        """/secret list | /secret set [NAME] | /secret rm NAME — store credentials
+        in the macOS Keychain via a masked modal (value never hits the transcript)."""
+        from jarvis.secrets import SecretStore
+        log = self.query_one("#log", RichLog)
+        store = SecretStore()
+        parts = text.split()
+        sub = parts[1] if len(parts) > 1 else "list"
+        if sub in ("set", "add"):
+            name = parts[2] if len(parts) > 2 else ""
+
+            def done(result):
+                if not result:
+                    return
+                n, v = result
+                try:
+                    store.set(n, v)
+                    log.write(Text(f"🔐 stored {n} in the macOS Keychain", style=C_DIM))
+                except Exception as e:
+                    log.write(Text(f"✗ {e}", style=C_BAD))
+
+            self.push_screen(SecretModal(name), done)
+        elif sub in ("rm", "remove", "delete") and len(parts) > 2:
+            store.delete(parts[2])
+            log.write(Text(f"removed {parts[2]}", style=C_DIM))
+        else:
+            names = store.list_names()
+            log.write(Text("credentials: " + (", ".join(names) if names else "(none)"),
+                           style=C_DIM))
 
     def action_clear(self) -> None:
         self.query_one("#log", RichLog).clear()
@@ -187,6 +217,9 @@ class JarvisTUI(App):
             self.query_one("#log", RichLog).write(
                 Text(f"auto_approve = {self.agent.config.auto_approve}", style=C_DIM))
             return
+        if text.startswith("/secret"):
+            self._handle_secret(text)
+            return
         if text.startswith("/model"):
             from jarvis.repl import _handle_model
             self.query_one("#log", RichLog).write(Text(_handle_model(self.agent, text), style=C_DIM))
@@ -202,6 +235,45 @@ class JarvisTUI(App):
                 self.query_one("#log", RichLog).write,
                 Text(f"   ✗ {e}", style=C_BAD),
             )
+
+
+class SecretModal(ModalScreen):
+    """Add a credential to the macOS Keychain. The value field is masked, so the
+    secret never appears on screen or in the transcript."""
+
+    CSS = """
+    SecretModal { align: center middle; }
+    #dialog { width: 72; height: auto; padding: 1 2; background: #11161f; border: round #7fdc6c; }
+    #m-title { color: #7fdc6c; text-style: bold; }
+    #s-name, #s-val { margin: 1 0; }
+    #m-btns { height: auto; align: center middle; }
+    Button { margin: 0 1; }
+    """
+
+    def __init__(self, name: str = "") -> None:
+        super().__init__()
+        self.name_val = name
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static("🔐 add credential — stored encrypted in the macOS Keychain", id="m-title")
+            yield Input(value=self.name_val, placeholder="NAME (e.g. ANTHROPIC_API_KEY)", id="s-name")
+            yield Input(placeholder="value (hidden)", password=True, id="s-val")
+            with Horizontal(id="m-btns"):
+                yield Button("Save", variant="success", id="ok")
+                yield Button("Cancel", variant="error", id="no")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "ok":
+            name = self.query_one("#s-name", Input).value.strip()
+            value = self.query_one("#s-val", Input).value
+            self.dismiss((name, value) if name and value else None)
+        else:
+            self.dismiss(None)
+
+    def on_key(self, event) -> None:
+        if event.key == "escape":
+            self.dismiss(None)
 
 
 class ApproveModal(ModalScreen):
