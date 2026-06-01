@@ -145,6 +145,11 @@ def _register_optional(bus: ToolBus) -> None:
         tools += [PdfReadTool(), PdfMergeTool(), PdfSplitTool(), PdfExtractPagesTool()]
     except Exception:
         pass
+    try:
+        from jarvis.tools.whatsapp_mac import WhatsAppReadTool, WhatsAppSendTool
+        tools += [WhatsAppReadTool(), WhatsAppSendTool()]
+    except Exception:
+        pass
     for t in tools:
         bus.register(t)
 
