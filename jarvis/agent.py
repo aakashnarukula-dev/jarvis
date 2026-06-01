@@ -31,13 +31,22 @@ class Agent:
     """The core reason -> act -> observe loop (Spec 1)."""
 
     def __init__(self, config: Config, router: ModelRouter, bus: ToolBus,
-                 safety: SafetyGate, memory: Memory, max_steps: int = 12) -> None:
+                 safety: SafetyGate, memory: Memory, max_steps: int = 12,
+                 on_event=None) -> None:
         self.config = config
         self.router = router
         self.bus = bus
         self.safety = safety
         self.memory = memory
         self.max_steps = max_steps
+        self.on_event = on_event  # optional Callable[[dict], None] for live UIs
+
+    def _emit(self, event: dict) -> None:
+        if self.on_event:
+            try:
+                self.on_event(event)
+            except Exception:
+                pass
 
     def _context(self, user_input: str) -> list[dict]:
         msgs: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -76,12 +85,14 @@ class Agent:
         guard = LoopGuard(max_steps=self.max_steps * 4)
 
         for _ in range(self.max_steps):
+            self._emit({"type": "think", "hard": hard})
             resp = self.router.chat(messages, tools=self.bus.specs(), hard=hard)
             content, calls = resp.get("content"), resp.get("tool_calls") or []
 
             if not calls:
                 reply = content or "(no response)"
                 self.memory.add_message("assistant", reply)
+                self._emit({"type": "final", "text": reply})
                 return reply
 
             messages.append({
@@ -94,18 +105,27 @@ class Agent:
             })
             looped = False
             for c in calls:
+                self._emit({"type": "tool_call", "name": c["name"], "args": c["args"]})
                 if guard.check(c["name"], c["args"]):
                     messages.append({"role": "tool", "tool_call_id": c["id"],
                                      "content": "STOP: repeated/looping action aborted."})
+                    self._emit({"type": "tool_result", "name": c["name"],
+                                "ok": False, "blocked": True, "output": "loop aborted"})
                     looped = True
                     continue
                 out = self._run_tool(c["name"], c["args"])
+                blocked = out.startswith(("BLOCKED", "DECLINED"))
+                ok = not (blocked or out.startswith("ERROR"))
+                self._emit({"type": "tool_result", "name": c["name"], "ok": ok,
+                            "blocked": blocked, "output": out})
                 messages.append({"role": "tool", "tool_call_id": c["id"], "content": out})
             if looped:
                 reply = "Stopped: detected a repeating loop and aborted to avoid waste."
                 self.memory.add_message("assistant", reply)
+                self._emit({"type": "final", "text": reply})
                 return reply
 
         reply = "Stopped: hit the step limit before finishing."
         self.memory.add_message("assistant", reply)
+        self._emit({"type": "final", "text": reply})
         return reply

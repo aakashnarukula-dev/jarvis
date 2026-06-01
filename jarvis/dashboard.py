@@ -14,6 +14,8 @@ _PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jarvis Glass Cockpit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0a0e14;
@@ -28,7 +30,7 @@ _PAGE = """<!doctype html>
     margin: 0;
     background: var(--bg);
     color: var(--fg);
-    font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
     font-size: 13px;
   }
   header {

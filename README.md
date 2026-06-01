@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are scaffolded and tested (**170 passing tests**). The
+All 5 specs are scaffolded and tested (**176 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -58,17 +58,20 @@ pip install -e ".[google]"     # Gmail/Calendar API  (creds -> ~/.jarvis/google_
 ## Run
 
 ```bash
-python -m jarvis              # text REPL (approvals on)
-python -m jarvis --auto       # auto-approve ASK tier
-python -m jarvis --learn      # reflect into playbooks after each task
-python -m jarvis dashboard    # http://127.0.0.1:8787
+python -m jarvis              # coder TUI (default) — multi-pane, live tool traces + diffs
+python -m jarvis repl         # plain text REPL
+python -m jarvis repl --auto --learn   # REPL: auto-approve + reflect into playbooks
+python -m jarvis dashboard    # http://127.0.0.1:8787 (JetBrains Mono cockpit)
 python -m jarvis voice        # menubar voice daemon (needs .[voice] + GUI)
 ```
+
+**Coder font:** the TUI inherits your terminal's font — set it to **JetBrains Mono**
+or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono itself.
 
 ## Test
 
 ```bash
-pytest          # 170 tests
+pytest          # 176 tests
 ```
 
 ## Status — what's live vs needs setup

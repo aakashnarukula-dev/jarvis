@@ -5,9 +5,22 @@ import sys
 
 def main() -> None:
     args = sys.argv[1:]
-    cmd = args[0] if args else "repl"
+    if not args:
+        cmd = "tui"
+    elif args[0].startswith("-"):
+        cmd = "repl"  # bare flags (--auto/--learn) drive the plain REPL
+    else:
+        cmd = args[0]
 
-    if cmd == "dashboard":
+    if cmd == "tui":
+        try:
+            from jarvis.tui import run
+            run()
+        except ImportError as e:
+            print(f"TUI needs textual:  pip install -e \".[tui]\"   ({e})")
+            from jarvis.repl import main as repl_main
+            repl_main()
+    elif cmd == "dashboard":
         from jarvis.dashboard import run
         run()
     elif cmd == "voice":
@@ -16,7 +29,7 @@ def main() -> None:
         daemon = VoiceDaemon(build_agent())
         try:
             daemon.menubar()
-        except Exception as e:  # rumps missing or no GUI session
+        except Exception as e:
             print(f"voice menubar unavailable: {e}")
             print("install the voice extra:  pip install -e \".[voice]\"")
     else:
