@@ -88,6 +88,33 @@ def test_fast_path_orders_tools_by_tier(tmp_path):
     assert tiers == sorted(tiers)                      # non-decreasing => fastest tiers first
 
 
+def test_reflect_retry_recovers_from_failure(tmp_path):
+    """First attempt loops and fails; the agent self-critiques and the retry
+    (with the lesson + strong model) succeeds."""
+    config = _config(tmp_path)
+
+    class FailThenSucceed:
+        def __init__(self):
+            self.calls = 0
+
+        def chat(self, messages, tools=None, hard=False):
+            self.calls += 1
+            sys_txt = " ".join(m.get("content", "") for m in messages if m["role"] == "system")
+            if "diagnose" in sys_txt:                       # the critique call
+                return {"content": "It kept repeating; just answer directly.",
+                        "tool_calls": [], "model": "f"}
+            if "PREVIOUS attempt failed" in sys_txt:        # the retry
+                return {"content": "done on retry", "tool_calls": [], "model": "f"}
+            # first attempt: repeat one tool to trip the loop guard -> failure
+            return {"content": "", "tool_calls": [
+                {"id": "1", "name": "list_dir", "args": {"path": str(tmp_path)}}], "model": "f"}
+
+    agent = Agent(config, FailThenSucceed(), default_bus(config),
+                  SafetyGate(config), Memory(config), reflection=object())
+    reply = agent.run("do the thing")
+    assert reply == "done on retry"
+
+
 def test_fast_path_disabled_keeps_registration_order(tmp_path):
     config = _config(tmp_path)
     agent = Agent(config, WriteThenDone("x"), default_bus(config),

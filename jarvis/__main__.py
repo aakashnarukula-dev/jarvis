@@ -70,6 +70,24 @@ def main() -> None:
             print(f"whatsapp unavailable: {e}")
             print("needs: pip install -e \".[browser]\" && playwright install chromium; "
                   "set WHATSAPP_ALLOWED_CONTACTS=<names> and WHATSAPP_AUTO_SEND=true to auto-reply")
+    elif cmd == "consolidate":
+        from jarvis.config import Config
+        from jarvis.consolidate import Consolidator
+        from jarvis.memory import Memory
+        from jarvis.router import ModelRouter
+        from jarvis.usermodel import UserModel
+        cfg = Config()
+        router = ModelRouter(cfg)
+        rep = Consolidator(cfg, router, Memory(cfg), usermodel=UserModel(cfg, router)).run()
+        print(f"consolidated: {rep.get('facts_added', 0)} durable facts; "
+              f"user-card updated: {rep.get('user_updated', False)}")
+    elif cmd == "curate":
+        import time
+        from jarvis.config import Config
+        from jarvis.curator import Curator, SkillUsage
+        rep = Curator(Config(), SkillUsage()).run(now_ts=time.time())
+        print(f"curator: active={len(rep.get('active', []))} "
+              f"stale={len(rep.get('stale', []))} archived={len(rep.get('archived', []))}")
     elif cmd in ("schedule", "daemon"):
         from jarvis.daemon import ProactiveDaemon
         d = ProactiveDaemon()

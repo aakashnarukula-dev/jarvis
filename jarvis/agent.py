@@ -43,7 +43,7 @@ class Agent:
     def __init__(self, config: Config, router: ModelRouter, bus: ToolBus,
                  safety: SafetyGate, memory: Memory, max_steps: int = 12,
                  on_event=None, *, reflection=None, skills=None, macro=None,
-                 perception=None, preferences=None, approver=None,
+                 perception=None, preferences=None, approver=None, usermodel=None,
                  learn: bool = False, fast_path: bool = True,
                  replay_macros: bool = True) -> None:
         self.config = config
@@ -59,6 +59,7 @@ class Agent:
         self.perception = perception  # perception.Perception
         self.preferences = preferences  # preferences.Preferences (decide/learn gate)
         self.approver = approver        # optional Callable[[str], str] for ASK prompts (TUI)
+        self.usermodel = usermodel      # usermodel.UserModel (Honcho-style user card)
         self.learn = learn
         self.fast_path = fast_path
         self.replay_macros = replay_macros
@@ -87,6 +88,14 @@ class Agent:
                 if app:
                     msgs.append({"role": "system",
                                  "content": f"On screen now: app={app} window={win!r}."})
+            except Exception:
+                pass
+
+        if self.usermodel is not None:
+            try:
+                card = self.usermodel.summary()
+                if card:
+                    msgs.append({"role": "system", "content": card})
             except Exception:
                 pass
 
@@ -244,8 +253,42 @@ class Agent:
                 replayed = self._replay(user_input, cached)
                 if replayed is not None:
                     return replayed
+
+        reply, failed = self._attempt(user_input)
+        # reflect-retry: on a verifiable failure, self-critique and try once more
+        if failed and self.reflection is not None:
+            critique = self._critique(user_input, reply)
+            if critique:
+                self._emit({"type": "think", "retry": True})
+                reply, _ = self._attempt(
+                    user_input,
+                    extra_system=("Your PREVIOUS attempt failed. Diagnosis: "
+                                  f"{critique}\nTake a different approach this time."),
+                    force_hard=True,
+                )
+        return reply
+
+    def _critique(self, user_input: str, reply: str) -> str:
+        try:
+            recent = "\n".join(f"{m['role']}: {m['content'][:150]}"
+                               for m in self.memory.recent(8))
+            msgs = [
+                {"role": "system", "content": "The previous attempt did not finish the "
+                 "task. In 2-3 sentences, diagnose the likely cause and suggest a "
+                 "concretely different approach."},
+                {"role": "user", "content": f"Task: {user_input}\nFailed result: {reply}\n"
+                 f"Recent steps:\n{recent}"},
+            ]
+            return (self.router.chat(msgs, hard=False).get("content") or "").strip()
+        except Exception:
+            return ""
+
+    def _attempt(self, user_input: str, extra_system: str | None = None,
+                 force_hard: bool = False) -> tuple[str, bool]:
         messages = self._context(user_input)
-        hard = _looks_hard(user_input)
+        if extra_system:
+            messages.insert(1, {"role": "system", "content": extra_system})
+        hard = force_hard or _looks_hard(user_input)
         guard = LoopGuard(max_steps=self.max_steps * 4)
         ran_steps: list[dict] = []
 
@@ -264,7 +307,7 @@ class Agent:
                 self.memory.add_message("assistant", reply)
                 self._finish(user_input, reply, ran_steps)
                 self._emit({"type": "final", "text": reply})
-                return reply
+                return reply, False
 
             messages.append({
                 "role": "assistant",
@@ -296,9 +339,9 @@ class Agent:
                 reply = "Stopped: detected a repeating loop and aborted to avoid waste."
                 self.memory.add_message("assistant", reply)
                 self._emit({"type": "final", "text": reply})
-                return reply
+                return reply, True
 
         reply = "Stopped: hit the step limit before finishing."
         self.memory.add_message("assistant", reply)
         self._emit({"type": "final", "text": reply})
-        return reply
+        return reply, True

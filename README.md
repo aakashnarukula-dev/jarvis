@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**420 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**459 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -13,9 +13,9 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 
 - **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
   with loop-detection so it never spins.
-- **60 tools** (+ any MCP servers) across the speed/abstraction ladder:
+- **61 tools** (+ any MCP servers) across the speed/abstraction ladder:
   - *WhatsApp (Mac app, local via AX):* `whatsapp_read` `whatsapp_send` (Telugu/Tenglish/emoji)
-  - *self/agent:* `remember` `save_skill` `delegate` (parallel sub-agents) `use_skill`
+  - *self/agent:* `remember` `save_skill` `delegate` (parallel sub-agents) `use_skill` `session_search`
   - *fast screen (AX, local ~40ms):* `read_screen` `click_element` `type_into` — see + act on
     native UI by label via the Accessibility tree, no screenshots/pixels
   - *perception/media:* `see` (cloud vision describe — slower fallback) `speak` `generate_image`
@@ -36,10 +36,13 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
   cheap→strong escalation.
 - **Safety** (`safety.py`) — catastrophic pre-filter (`rm -rf /`, `DROP TABLE`…),
   ASK/AUTO tiers, JSONL audit at `~/.jarvis/audit.jsonl`.
-- **Memory + self-learning** (`memory.py` `embeddings.py` `learning.py`) — SQLite
-  history/facts/prefs with **semantic (embeddings) fact recall** — meaning-based, so
-  "what industry am I in" finds "I work in fintech" — and keyword fallback;
-  reflection→playbooks; compile-verified skill library.
+- **Memory + self-learning** (Hermes-style closed loop: *solve → document → retrieve → improve*)
+  — SQLite history/facts/prefs with **semantic fact recall**; **reflect-retry** (on failure it
+  self-critiques and retries with the lesson on the strong model); reflection→playbooks
+  *recalled into context*; macro replay; compile-verified skill library; a **user-card**
+  (`usermodel.py`, Honcho-style — derives your prefs/goals/style from usage); a **consolidation
+  pass** (`consolidate.py` — distils sessions into durable memory); a **curator**
+  (`curator.py` — usage-tracks skills, ages/archives, never deletes).
 - **Orchestrator** (`orchestrator.py`) — decompose → parallel workers → summaries-only merge.
 - **Fast-path** (`fastpath.py`) — tool-tier ladder, loop guard, macro cache.
 - **Proactivity** (`proactivity.py`) — scheduler, watch-folders, reminders, quiet hours.
@@ -88,6 +91,8 @@ python -m jarvis repl         # plain text REPL
 python -m jarvis repl --auto --learn   # REPL: auto-approve + reflect into playbooks
 python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit + /contacts WhatsApp friend picker)
 python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedule.json)
+python -m jarvis consolidate  # distil recent sessions into durable memory + user-card
+python -m jarvis curate       # age/archive unused skills (usage-weighted, never deletes)
 python -m jarvis telegram     # text Jarvis from your phone (set TELEGRAM_BOT_TOKEN)
 python -m jarvis whatsapp      # WhatsApp Web: reply to allowlisted friends (scan QR once)
 python -m jarvis voice        # "Hey Jarvis" wake-word + menubar push-to-talk -> speak -> it acts
@@ -109,7 +114,7 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 ## Test
 
 ```bash
-pytest          # 420 tests
+pytest          # 459 tests
 ```
 
 ## Vs OpenClaw / Hermes
