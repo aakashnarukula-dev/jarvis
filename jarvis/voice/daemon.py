@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from jarvis.voice.hud import HUD, HUDState
@@ -8,7 +9,7 @@ from jarvis.voice.tts import TTS
 
 
 class VoiceDaemon:
-    """Wires STT -> agent -> TTS, driving HUD state transitions.
+    """Wires mic -> STT -> agent -> TTS, driving HUD state transitions.
 
     `agent` only needs a `run(text) -> str` method (see jarvis.agent.Agent).
     """
@@ -34,30 +35,53 @@ class VoiceDaemon:
         return reply
 
     def listen_once(self, wav_path: str) -> str:
-        """Transcribe a recording, then handle it end-to-end."""
+        """Transcribe a wav recording, then handle it end-to-end."""
         self.hud.set_state(HUDState.LISTENING)
         text = self.stt.transcribe(wav_path)
         return self.handle_utterance(text)
 
+    def listen(self) -> str:
+        """Record from the mic until silence, transcribe, then act + speak."""
+        from jarvis.voice import mic
+
+        self.hud.set_state(HUDState.LISTENING)
+        audio = mic.record_until_silence()
+        text = self.stt.transcribe(audio)
+        if not text:
+            self.hud.set_state(HUDState.IDLE)
+            return ""
+        return self.handle_utterance(text)
+
     def menubar(self):
-        """Run a macOS menu-bar app for the daemon (lazy-imports rumps)."""
+        """Run a macOS menu-bar app: click 'Listen' (or the icon) to talk.
+
+        Lazy-imports rumps. Recording/inference run off the UI thread so the
+        bar stays responsive.
+        """
         try:
             import rumps  # lazy-imported
         except ImportError as e:
-            raise RuntimeError(
-                "install rumps to run the Jarvis menu-bar app"
-            ) from e
+            raise RuntimeError("install rumps to run the Jarvis menu-bar app") from e
 
         daemon = self
 
         class _JarvisBar(rumps.App):
             def __init__(self) -> None:
-                super().__init__("Jarvis", quit_button="Quit")
+                super().__init__("🟢 Jarvis", quit_button="Quit")
                 self.menu = ["Listen"]
+
+            def _run_listen(self) -> None:
+                self.title = "🎙 …"
+                try:
+                    daemon.listen()
+                except Exception as e:  # never kill the bar
+                    rumps.notification("Jarvis", "voice error", str(e)[:120])
+                finally:
+                    self.title = "🟢 Jarvis"
 
             @rumps.clicked("Listen")
             def _listen(self, _) -> None:
-                daemon.hud.set_state(HUDState.LISTENING)
+                threading.Thread(target=self._run_listen, daemon=True).start()
 
         app = _JarvisBar()
         app.run()

@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**237 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**239 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -62,7 +62,7 @@ Default is **hybrid**: cheap tier = local `llama3.2` (free, private — handles 
 
 ### Optional capability extras
 ```bash
-pip install -e ".[voice]"      # Whisper STT, rumps menubar, pywebview HUD
+pip install -e ".[voice]"      # whisper-small (mlx), mic capture, rumps menubar
 pip install -e ".[browser]"    # Playwright (then: playwright install chromium)
 pip install -e ".[vision]"     # pyautogui + pyobjc (computer-use, AX tree)
 pip install -e ".[google]"     # Gmail/Calendar API  (creds -> ~/.jarvis/google_credentials.json)
@@ -76,7 +76,7 @@ python -m jarvis repl         # plain text REPL
 python -m jarvis repl --auto --learn   # REPL: auto-approve + reflect into playbooks
 python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit: live audit + cost meter)
 python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedule.json)
-python -m jarvis voice        # menubar voice daemon (needs .[voice] + GUI)
+python -m jarvis voice        # menubar push-to-talk: click Listen -> speak -> it acts + replies
 ```
 
 **Coder font:** the TUI inherits your terminal's font — set it to **JetBrains Mono**
@@ -108,9 +108,10 @@ small local models, a tool-use eval harness, and a plugin/skills marketplace.
 |---|---|
 | Agent loop, router, safety, memory, tools(local), self-learning, orchestrator, fast-path, proactivity, dashboard | **Working + tested.** Needs only a brain (Ollama/key) to act. |
 | Mac-app + clipboard + context tools | **Real** (osascript). Run on your Mac; tests mock them. |
-| Voice TTS (`say`) | **Real** on a Mac. |
-| Voice STT (Whisper) | Interface ready; needs `.[voice]` + a Whisper backend. |
-| Voice menubar + HUD overlay | Interface ready; needs `.[voice]` + GUI session. |
+| Voice TTS (`say`) | **Live** on a Mac. |
+| Voice STT (whisper-small, mlx) | **Live + verified** — on-device, free; transcribes mic → agent acts. Needs `.[voice]`. |
+| Voice menubar push-to-talk | **Live** — `python -m jarvis voice`, click Listen, speak. Needs `.[voice]` + mic/GUI permission. |
+| Animated waveform HUD overlay | Partial — reference mock exists; not yet live-synced to the mic. |
 | Browser tools | Interface ready; needs `.[browser]` + `playwright install`. |
 | Computer-use (click/type) + AX perception | Interface ready; needs `.[vision]` + macOS accessibility permission. |
 | Gmail/Calendar API | Interface ready; needs `.[google]` + OAuth creds. |

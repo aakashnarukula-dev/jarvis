@@ -2,28 +2,40 @@ from __future__ import annotations
 
 import importlib.util
 
-_INSTALL_HINT = "install whisper.cpp/openai-whisper for local STT"
+# whisper-small via MLX: runs on the Apple Silicon GPU, free, fully on-device.
+_DEFAULT_MODEL = "mlx-community/whisper-small-mlx"
+_HINT = "install mlx-whisper for local STT:  pip install mlx-whisper"
 
 
 class STT:
-    """Pluggable local speech-to-text. Backends are lazy-imported on use."""
+    """Local speech-to-text via mlx-whisper (Apple Silicon, free, private).
 
-    def __init__(self, backend: str = "whisper", model: str = "base") -> None:
-        self.backend = backend
+    ``transcribe`` accepts either a 16 kHz mono float32 numpy array (what the
+    mic capture produces) or a path to a 16-bit PCM .wav file.
+    """
+
+    def __init__(self, model: str = _DEFAULT_MODEL) -> None:
         self.model = model
 
     def available(self) -> bool:
-        if self.backend == "whisper":
-            return importlib.util.find_spec("whisper") is not None
-        return False
+        return importlib.util.find_spec("mlx_whisper") is not None
 
-    def transcribe(self, wav_path: str) -> str:
-        if self.backend != "whisper":
-            raise RuntimeError(f"unknown STT backend: {self.backend!r}")
+    def transcribe(self, audio) -> str:
         if not self.available():
-            raise RuntimeError(_INSTALL_HINT)
-        import whisper  # lazy: only imported when actually transcribing
+            raise RuntimeError(_HINT)
+        import mlx_whisper
 
-        model = whisper.load_model(self.model)
-        result = model.transcribe(str(wav_path))
+        if isinstance(audio, str):
+            audio = _load_wav(audio)
+        result = mlx_whisper.transcribe(audio, path_or_hf_repo=self.model)
         return (result.get("text") or "").strip()
+
+
+def _load_wav(path: str):
+    import wave
+
+    import numpy as np
+
+    with wave.open(path) as w:
+        frames = w.readframes(w.getnframes())
+    return np.frombuffer(frames, np.int16).astype(np.float32) / 32768.0

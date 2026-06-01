@@ -80,28 +80,53 @@ def test_tts_available(monkeypatch):
     assert TTS().available() is False
 
 
-# ---- STT -------------------------------------------------------------------
+# ---- STT (mlx-whisper) -----------------------------------------------------
 
-def test_stt_transcribe_raises_clear_error_when_backend_missing(monkeypatch):
-    stt = STT(backend="whisper")
+def test_stt_transcribe_raises_when_unavailable(monkeypatch):
+    stt = STT()
     monkeypatch.setattr(stt, "available", lambda: False)
-    with pytest.raises(RuntimeError, match="install whisper"):
+    with pytest.raises(RuntimeError, match="mlx-whisper"):
         stt.transcribe("/tmp/x.wav")
 
 
-def test_stt_unknown_backend_raises():
-    with pytest.raises(RuntimeError, match="unknown STT backend"):
-        STT(backend="nope").transcribe("/tmp/x.wav")
+def test_stt_available_reflects_mlx_whisper(monkeypatch):
+    from jarvis.voice import stt as stt_mod
+    monkeypatch.setattr(stt_mod.importlib.util, "find_spec", lambda n: object())
+    assert STT().available() is True
+    monkeypatch.setattr(stt_mod.importlib.util, "find_spec", lambda n: None)
+    assert STT().available() is False
 
 
-def test_stt_available_false_without_whisper():
-    # whisper is not installed in the test env -> import-free check is False.
-    assert STT(backend="whisper").available() is False
+def test_stt_transcribe_returns_text(monkeypatch):
+    import sys
+    import types
+    fake = types.SimpleNamespace(
+        transcribe=lambda audio, path_or_hf_repo=None: {"text": "  hello jarvis  "})
+    monkeypatch.setitem(sys.modules, "mlx_whisper", fake)
+    stt = STT()
+    monkeypatch.setattr(stt, "available", lambda: True)
+    assert stt.transcribe([0.0, 0.1, 0.2]) == "hello jarvis"
 
 
-def test_stt_import_does_not_require_whisper():
-    # Constructing never imports the backend.
-    STT()
+def test_stt_construct_does_not_import_backend():
+    STT()  # constructing never imports mlx_whisper
+
+
+# ---- mic -------------------------------------------------------------------
+
+def test_mic_available_reflects_sounddevice(monkeypatch):
+    from jarvis.voice import mic
+    monkeypatch.setattr(mic.importlib.util, "find_spec", lambda n: object())
+    assert mic.available() is True
+    monkeypatch.setattr(mic.importlib.util, "find_spec", lambda n: None)
+    assert mic.available() is False
+
+
+def test_mic_record_raises_without_sounddevice(monkeypatch):
+    from jarvis.voice import mic
+    monkeypatch.setattr(mic, "available", lambda: False)
+    with pytest.raises(RuntimeError, match="sounddevice"):
+        mic.record_until_silence()
 
 
 # ---- HUD -------------------------------------------------------------------
