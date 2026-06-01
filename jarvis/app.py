@@ -6,10 +6,12 @@ from jarvis.embeddings import Embedder
 from jarvis.fastpath import MacroCache
 from jarvis.learning import Reflection
 from jarvis.memory import Memory
+from jarvis.preferences import Preferences
 from jarvis.router import ModelRouter
 from jarvis.safety import SafetyGate
 from jarvis.skills import SkillManager
 from jarvis.tools.agent_tools import RememberTool, SaveSkillTool
+from jarvis.tools.clarify import ClarifyTool
 from jarvis.tools.base import ToolBus
 from jarvis.tools.code import PythonTool
 from jarvis.tools.files import (
@@ -137,10 +139,12 @@ def build_agent(config: Config | None = None, auto_approve: bool = False, *,
     router = ModelRouter(config)
     memory = Memory(config, embedder=Embedder())
     skills = SkillManager(config)
+    preferences = Preferences(config)
 
     bus = default_bus(config)
     bus.register(RememberTool(memory))
     bus.register(SaveSkillTool(skills))
+    bus.register(ClarifyTool(preferences))  # prompt=None -> safe default; REPL sets input
     if include_delegate:
         try:
             from jarvis.tools.delegate import DelegateTool
@@ -161,5 +165,6 @@ def build_agent(config: Config | None = None, auto_approve: bool = False, *,
         skills=skills,
         macro=MacroCache(path=str(HOME / "macros.json")),
         perception=perception,
+        preferences=preferences,
         learn=learn,
     )

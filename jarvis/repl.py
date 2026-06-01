@@ -26,6 +26,9 @@ def main(argv: list[str] | None = None) -> None:
     learn = "--learn" in argv
     config = Config()
     agent = build_agent(config, auto_approve=auto)
+    clarify = agent.bus.get("clarify")
+    if clarify is not None:
+        clarify.prompt = input  # REPL can ask + learn preferences interactively
 
     reflection = None
     if learn:

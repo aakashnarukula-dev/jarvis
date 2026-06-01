@@ -74,13 +74,13 @@ def _normalize(resp: Any, model: str) -> dict[str, Any]:
     message = resp.choices[0].message
     content = getattr(message, "content", None)
 
+    from jarvis.json_repair import safe_args
+
     tool_calls: list[dict[str, Any]] = []
     for tc in getattr(message, "tool_calls", None) or []:
-        try:
-            args = json.loads(tc.function.arguments)
-        except (TypeError, ValueError):
-            args = {}
-        tool_calls.append({"id": tc.id, "name": tc.function.name, "args": args})
+        # safe_args repairs malformed JSON that small/local models sometimes emit
+        tool_calls.append({"id": tc.id, "name": tc.function.name,
+                           "args": safe_args(tc.function.arguments)})
 
     return {"content": content, "tool_calls": tool_calls, "model": model}
 

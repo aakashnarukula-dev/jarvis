@@ -10,7 +10,7 @@ def available() -> bool:
 
 
 def record_until_silence(max_seconds: float = 12.0, silence_seconds: float = 1.2,
-                         threshold: float = 0.015):
+                         threshold: float = 0.015, on_chunk=None):
     """Capture mono 16 kHz audio from the default mic until ~``silence_seconds``
     of quiet follow speech (or ``max_seconds``). Returns a float32 numpy array.
 
@@ -35,6 +35,11 @@ def record_until_silence(max_seconds: float = 12.0, silence_seconds: float = 1.2
             mono = data[:, 0]
             chunks.append(mono.copy())
             rms = float(np.sqrt(np.mean(mono ** 2))) if mono.size else 0.0
+            if on_chunk:
+                try:
+                    on_chunk(rms)
+                except Exception:
+                    pass
             if rms > threshold:
                 started, silent = True, 0.0
             elif started:

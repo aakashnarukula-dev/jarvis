@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 
 import pytest
 
+from jarvis import config as config_mod
 from jarvis.voice import hud as hud_mod
 from jarvis.voice import tts as tts_mod
 from jarvis.voice.daemon import VoiceDaemon
-from jarvis.voice.hud import HUD, HUDState, overlay_html_path
+from jarvis.voice.hud import (
+    HUD,
+    HUDState,
+    live_overlay_html_path,
+    overlay_html_path,
+)
 from jarvis.voice.stt import STT
 from jarvis.voice.tts import TTS
 
@@ -175,6 +182,39 @@ def test_overlay_html_path_points_at_existing_mock():
     p = overlay_html_path()
     assert p.endswith(os.path.join("docs", "mockups", "voice-hud-mock.html"))
     assert os.path.isfile(p)
+
+
+def test_live_overlay_html_path_points_at_existing_file():
+    p = live_overlay_html_path()
+    assert p.endswith(os.path.join("docs", "mockups", "voice-hud-live.html"))
+    assert os.path.isfile(p)
+
+
+def test_set_state_writes_parseable_hud_json(tmp_path, monkeypatch):
+    target = tmp_path / "hud.json"
+    monkeypatch.setattr(hud_mod, "state_path", lambda: target)
+    HUD().set_state(HUDState.LISTENING)
+    data = json.loads(target.read_text())
+    assert data["state"] == "listening"
+    assert data["active"] is True
+
+
+def test_set_amplitude_writes_parseable_hud_json(tmp_path, monkeypatch):
+    monkeypatch.setattr(config_mod, "HOME", tmp_path)
+    h = HUD()
+    h.set_state(HUDState.LISTENING)
+    h.set_amplitude(0.5)
+    data = json.loads((tmp_path / "hud.json").read_text())
+    assert data["state"] == "listening"
+    assert data["amplitude"] == 0.5
+
+
+def test_publish_tolerates_write_errors(monkeypatch):
+    def boom():
+        raise OSError("no disk")
+
+    monkeypatch.setattr(hud_mod, "state_path", boom)
+    HUD().set_state(HUDState.LISTENING)  # must not raise
 
 
 def test_launch_overlay_raises_clear_error_when_pywebview_missing(monkeypatch):

@@ -40,7 +40,9 @@ class Agent:
     def __init__(self, config: Config, router: ModelRouter, bus: ToolBus,
                  safety: SafetyGate, memory: Memory, max_steps: int = 12,
                  on_event=None, *, reflection=None, skills=None, macro=None,
-                 perception=None, learn: bool = False, fast_path: bool = True) -> None:
+                 perception=None, preferences=None, approver=None,
+                 learn: bool = False, fast_path: bool = True,
+                 replay_macros: bool = True) -> None:
         self.config = config
         self.router = router
         self.bus = bus
@@ -52,8 +54,11 @@ class Agent:
         self.skills = skills          # skills.SkillManager
         self.macro = macro            # fastpath.MacroCache
         self.perception = perception  # perception.Perception
+        self.preferences = preferences  # preferences.Preferences (decide/learn gate)
+        self.approver = approver        # optional Callable[[str], str] for ASK prompts (TUI)
         self.learn = learn
         self.fast_path = fast_path
+        self.replay_macros = replay_macros
         self.egress = EgressPolicy()  # default-deny network: only allowlisted hosts
 
     def _emit(self, event: dict) -> None:
@@ -108,6 +113,17 @@ class Agent:
             except Exception:
                 pass
 
+        if self.preferences is not None:
+            try:
+                learned = self.preferences.all()
+                if learned:
+                    lines = [f"Q: {q} -> {a}" for q, a in learned[:10]]
+                    msgs.append({"role": "system",
+                                 "content": "Learned user preferences (decide using these, "
+                                            "don't re-ask):\n" + "\n".join(lines)})
+            except Exception:
+                pass
+
         try:
             from jarvis.skillpack import skillpack_summaries
             packs = skillpack_summaries()
@@ -140,7 +156,8 @@ class Agent:
                 return f"BLOCKED: {ereason}"
 
         risk = self.safety.assess(tool, name, args)
-        if not self.safety.approve(name, args, risk):
+        approve_prompt = self.approver or input
+        if not self.safety.approve(name, args, risk, prompt=approve_prompt):
             self.safety.audit({"action": name, "args": args, "decision": "declined", "risk": risk})
             return "DECLINED: user did not approve this action."
 
@@ -173,8 +190,40 @@ class Agent:
             except Exception:
                 pass
 
+    def _replay(self, user_input: str, steps: list[dict]) -> str | None:
+        """True macro replay: re-run a cached tool sequence for an identical task,
+        skipping the expensive planning loop. Each step still passes the safety
+        gate. Returns None (fall back to full planning) if any step fails."""
+        self._emit({"type": "think", "replay": True})
+        results = []
+        for s in steps:
+            name, args = s.get("name"), s.get("args", {})
+            self._emit({"type": "tool_call", "name": name, "args": args, "replay": True})
+            out = self._run_tool(name, args)
+            ok = not out.startswith(("BLOCKED", "DECLINED", "ERROR", "STOP"))
+            self._emit({"type": "tool_result", "name": name, "ok": ok, "output": out})
+            if not ok:
+                return None  # stale/failed step -> fall back to full planning
+            results.append((name, out))
+        summary = "\n".join(f"{n}: {o[:200]}" for n, o in results)
+        messages = self._context(user_input)
+        messages.append({"role": "user", "content":
+                         f"(Replayed the known steps for this task. Results:\n{summary}\n"
+                         "Give a short final answer.)"})
+        reply = self.router.chat(messages, hard=False).get("content") \
+            or "Done (replayed cached steps)."
+        self.memory.add_message("assistant", reply)
+        self._emit({"type": "final", "text": reply, "replay": True})
+        return reply
+
     def run(self, user_input: str) -> str:
         self.memory.add_message("user", user_input)
+        if self.macro is not None and self.replay_macros:
+            cached = self.macro.get(user_input)
+            if cached:
+                replayed = self._replay(user_input, cached)
+                if replayed is not None:
+                    return replayed
         messages = self._context(user_input)
         hard = _looks_hard(user_input)
         guard = LoopGuard(max_steps=self.max_steps * 4)

@@ -66,3 +66,9 @@ class Preferences:
         if best_answer is not None and best_score >= threshold:
             return best_answer, best_score
         return None, best_score
+
+    def all(self) -> list[tuple[str, str]]:
+        """Every learned (question, answer), newest first — for context injection."""
+        return self.db.execute(
+            "SELECT question, answer FROM prefs_learned ORDER BY ts DESC LIMIT 30"
+        ).fetchall()

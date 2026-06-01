@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Jarvis — Live Voice HUD</title>
+<style>
+  :root{ --cyan-core:#46e8ff; --violet:#9b8cff; --amber:#ffd27a; --muted:#7d92ab; }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;
+    background:transparent; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+  }
+  /* Air Prompt form factor pill, reused from voice-hud-mock.html */
+  .widget{
+    width:260px; min-height:52px; border-radius:22px; padding:0 14px;
+    display:flex; align-items:center; gap:11px;
+    background:rgba(13,18,28,.72);
+    border:1px solid rgba(255,255,255,.08);
+    box-shadow:0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter:blur(26px) saturate(150%); -webkit-backdrop-filter:blur(26px) saturate(150%);
+    transition:border-color .35s, box-shadow .35s;
+  }
+  .widget.active{ border-color:rgba(70,232,255,.55);
+    box-shadow:0 18px 50px rgba(0,0,0,.55), 0 0 24px rgba(70,232,255,.28), inset 0 1px 0 rgba(255,255,255,.07);}
+  body[data-state="speaking"] .widget.active{border-color:rgba(255,210,122,.6);
+    box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 24px rgba(255,210,122,.28),inset 0 1px 0 rgba(255,255,255,.07)}
+  body[data-state="thinking"] .widget.active{border-color:rgba(155,140,255,.6);
+    box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 24px rgba(155,140,255,.3),inset 0 1px 0 rgba(255,255,255,.07)}
+
+  .core{width:26px;height:26px;flex:0 0 26px;border-radius:50%;position:relative;
+    background:radial-gradient(circle at 35% 30%, #1d3950, #0c1925);
+    border:1px solid rgba(255,255,255,.08)}
+  .core::after{content:"";position:absolute;inset:6px;border-radius:50%;
+    background:var(--cyan-core);opacity:0;transition:.3s;box-shadow:0 0 14px var(--cyan-core)}
+  .widget.active .core::after{opacity:.9}
+  body[data-state="speaking"] .core::after{background:var(--amber);box-shadow:0 0 14px var(--amber)}
+  body[data-state="thinking"] .core::after{background:var(--violet);box-shadow:0 0 14px var(--violet)}
+
+  canvas.wave{width:150px;height:34px;display:block;flex:1}
+  .meta{display:flex;flex-direction:column;justify-content:center;min-width:46px}
+  .meta .st{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+</style>
+</head>
+<body data-state="idle">
+  <div class="widget" id="widget">
+    <div class="core"></div>
+    <canvas class="wave" id="wave"></canvas>
+    <div class="meta"><span class="st" id="st">Idle</span></div>
+  </div>
+
+<script>
+// Live HUD: polls ~/.jarvis/hud.json ~20x/sec for {state, amplitude}.
+// Cross-origin file:// fetch is unreliable, so the daemon MAY instead inject
+// state by setting window.jarvisState = {state, amplitude}; that takes priority.
+const HUD_JSON = "file://" + (window.JARVIS_HOME || "~/.jarvis").replace(/^~/,
+  // best-effort home expansion is left to the daemon via window.JARVIS_HOME
+  "") + "/hud.json";
+
+const body=document.body, widget=document.getElementById('widget');
+const wave=document.getElementById('wave'), wctx=wave.getContext('2d');
+const stLabel=document.getElementById('st');
+
+const REST=[5,14,22,12,22,12,5];   // Air Prompt resting silhouette (7 bars)
+const COL={idle:'#46e8ff',listening:'#46e8ff',thinking:'#9b8cff',speaking:'#ffd27a'};
+let state='idle', amplitude=0, t=0;
+
+function fit(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;
+  c.width=r.width*d;c.height=r.height*d;c.getContext('2d').setTransform(d,0,0,d,0,0);}
+addEventListener('resize',()=>fit(wave));
+
+function bars(ctx,c,n,maxH,gap,col,a){
+  const r=c.getBoundingClientRect(), midY=r.height/2;
+  const total=n*gap, x0=(r.width-total)/2;
+  for(let i=0;i<n;i++){
+    const rest=REST[i%REST.length]/22;
+    const live=Math.abs(Math.sin(t*6 + i*0.9))*a;
+    const h=Math.max(2, maxH*(rest*0.45 + (0.55*rest+0.25)*live*a));
+    const x=x0+i*gap;
+    ctx.fillStyle=col; ctx.shadowColor=col; ctx.shadowBlur=state==='idle'?0:8*a+3;
+    rr(ctx,x,midY-h,2,h*2,1); ctx.fill();
+  }
+  ctx.shadowBlur=0;
+}
+function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+
+function render(){
+  t+=0.016;
+  const col=COL[state]||COL.idle;
+  body.dataset.state=state;
+  widget.classList.toggle('active', state!=='idle');
+  stLabel.textContent=state[0].toUpperCase()+state.slice(1);
+  wctx.clearRect(0,0,wave.width,wave.height);
+  // 7 Air-Prompt bars driven by the live amplitude field
+  bars(wctx,wave,7,15,18,col,amplitude);
+  requestAnimationFrame(render);
+}
+
+function apply(s){
+  if(!s||typeof s!=='object')return;
+  if(typeof s.state==='string')state=s.state;
+  if(typeof s.amplitude==='number')amplitude=Math.max(0,Math.min(1,s.amplitude));
+}
+
+async function poll(){
+  // Prefer daemon-injected state; fall back to fetching the json file.
+  if(window.jarvisState){apply(window.jarvisState);return;}
+  try{const r=await fetch(HUD_JSON,{cache:'no-store'});apply(await r.json());}
+  catch(_){/* file:// fetch may be blocked; rely on window.jarvisState */}
+}
+
+fit(wave);
+setInterval(poll, 50);   // ~20x/sec
+render();
+</script>
+</body>
+</html>

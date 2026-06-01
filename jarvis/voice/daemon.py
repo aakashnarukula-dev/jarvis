@@ -45,7 +45,8 @@ class VoiceDaemon:
         from jarvis.voice import mic
 
         self.hud.set_state(HUDState.LISTENING)
-        audio = mic.record_until_silence()
+        audio = mic.record_until_silence(
+            on_chunk=lambda rms: self.hud.set_amplitude(min(1.0, rms * 3.5)))
         text = self.stt.transcribe(audio)
         if not text:
             self.hud.set_state(HUDState.IDLE)

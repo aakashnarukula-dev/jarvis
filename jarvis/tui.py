@@ -8,7 +8,8 @@ from rich.markdown import Markdown
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Footer, Input, RichLog, Static
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Input, RichLog, Static
 
 from jarvis.app import build_agent
 
@@ -118,16 +119,34 @@ class JarvisTUI(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.agent = self._agent or build_agent(auto_approve=True)
+        self.agent = self._agent or build_agent(auto_approve=False)
         self.agent.on_event = self._emit_safe
+        self.agent.approver = self._approve  # ASK-tier actions pop a modal
         cfg = self.agent.config
         names = ", ".join(t.name for t in self.agent.bus.all())
         self.query_one("#tools", Static).update(names)
         log = self.query_one("#log", RichLog)
         log.write(Text(f"model {cfg.cheap_model} → {cfg.strong_model}", style=C_DIM))
-        log.write(Text("approvals AUTO · catastrophic actions still blocked", style=C_DIM))
+        log.write(Text("risky actions prompt for approval · /auto to toggle", style=C_DIM))
         log.write(Text("type a task, /exit to quit\n", style=C_DIM))
         self.query_one("#prompt", Input).focus()
+
+    def _approve(self, message: str) -> str:
+        """Called from the worker thread when an ASK action needs sign-off.
+        Pushes a modal and blocks until the user decides. Returns 'y' or 'n'."""
+        import threading
+        ev = threading.Event()
+        result = {"v": "n"}
+
+        def show():
+            def done(approved):
+                result["v"] = "y" if approved else "n"
+                ev.set()
+            self.push_screen(ApproveModal(message), done)
+
+        self.call_from_thread(show)
+        ev.wait(timeout=120)
+        return result["v"]
 
     def action_clear(self) -> None:
         self.query_one("#log", RichLog).clear()
@@ -163,6 +182,11 @@ class JarvisTUI(App):
         if text in ("/exit", "/quit"):
             self.exit()
             return
+        if text == "/auto":
+            self.agent.config.auto_approve = not self.agent.config.auto_approve
+            self.query_one("#log", RichLog).write(
+                Text(f"auto_approve = {self.agent.config.auto_approve}", style=C_DIM))
+            return
         if text.startswith("/model"):
             from jarvis.repl import _handle_model
             self.query_one("#log", RichLog).write(Text(_handle_model(self.agent, text), style=C_DIM))
@@ -178,6 +202,36 @@ class JarvisTUI(App):
                 self.query_one("#log", RichLog).write,
                 Text(f"   ✗ {e}", style=C_BAD),
             )
+
+
+class ApproveModal(ModalScreen):
+    CSS = """
+    ApproveModal { align: center middle; }
+    #dialog { width: 72; height: auto; padding: 1 2; background: #11161f; border: round #ffb454; }
+    #m-title { color: #ffb454; text-style: bold; }
+    #m-body { color: #c0caf5; padding: 1 0; }
+    #m-btns { height: auto; align: center middle; }
+    Button { margin: 0 1; }
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__()
+        self.message = message
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static("⚠ approve this action?", id="m-title")
+            yield Static(self.message, id="m-body")
+            with Horizontal(id="m-btns"):
+                yield Button("Approve", variant="success", id="ok")
+                yield Button("Deny", variant="error", id="no")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "ok")
+
+    def on_key(self, event) -> None:
+        if event.key == "escape":
+            self.dismiss(False)
 
 
 def run() -> None:
