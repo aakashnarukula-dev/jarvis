@@ -38,7 +38,7 @@ An always-on macOS menubar daemon you control by voice or text. It reasons, pick
 | Parallelism | Orchestrator + isolated workers (hub-and-spoke), summaries-only returns, scope-fenced. |
 | Foundation | Thin custom core we own + best-of-breed libraries. Python, Apple Silicon. |
 
-## 4. Architecture — 11 components
+## 4. Architecture — 12 components
 
 ### #1 Daemon + menubar app
 Always-on process. Mic, hotkey, status light, audit view, and a **global kill switch** that instantly revokes tool permissions and halts all workers/queues.
@@ -48,6 +48,7 @@ Whisper.cpp STT + local TTS (macOS `say` or Piper for nicer voice). Push-to-talk
 
 ### #3 Agent core (the loop)
 The brain we own: `reason → plan → pick tool → act → observe → repeat`. Owns system prompt and tool-calling protocol. Supports **Plan Mode**: present the plan for approval before acting.
+**Speed defaults:** plan-then-execute (one plan, batch actions) rather than step-by-step ReAct — planning calls are 75–94% of agent latency. Stable cached prompt prefix (system + tool defs) for prompt-cache hits. Speculative pre-run of *read-only* next actions; never speculate irreversible ones. Reflection fallback only when the plan hits a surprise.
 
 ### #4 Model router (LiteLLM)
 One interface to *any* model — local Ollama + cloud Claude/GPT. Routing policy:
@@ -56,10 +57,11 @@ One interface to *any* model — local Ollama + cloud Claude/GPT. Routing policy
 - **Failover:** provider 429/503/timeout → retry w/ backoff → fall back to backup provider/local. Circuit breaker on a failing provider.
 
 ### #5 Tool bus
-The "does everything" engine. Each tool = `{name, description-for-LLM, input schema, risk level, run()}`. Reliability tiers:
-- **Tier 1 (ship early, rock solid):** files, shell, run/write/fix code, browser (Playwright), AppleScript apps (Mail, Notes, Calendar, Finder, Messages).
-- **Tier 2 (API-backed):** Gmail, Google Calendar.
-- **Tier 3 (works but fragile, supervised):** **computer-use** (screenshot + click) — universal fallback for any no-API app (e.g. WhatsApp). Prefer accessibility-tree/DOM over raw pixels where available.
+The "does everything" engine. Each tool = `{name, description-for-LLM, input schema, risk level, run()}`. Capabilities double as a **speed/abstraction ladder** — fastest+most reliable at the top, slowest+most fragile at the bottom; the Fast-Path Engine (#12) always picks the highest tier that can do the job:
+- **Tier 0 — API / MCP / deeplink (fastest):** real APIs, MCP connectors, and prefilled deeplinks (Gmail/Calendar API, flight MCP, Google Flights `tfs=`, Maps `saddr/daddr`, Calendar `action=TEMPLATE`). One structured round-trip, no render, no vision.
+- **Tier 1 — local actions (rock solid):** files, shell, run/write/fix code, AppleScript apps (Mail, Notes, Calendar, Finder, Messages), App Intents where exposed.
+- **Tier 2 — headless/DOM browser (Playwright):** drive the DOM without pixel rendering; reuse a **persistent authenticated context** so login is already done.
+- **Tier 3 — computer-use, pixels (last resort, supervised):** screenshot + click — universal fallback for any no-API app (e.g. WhatsApp). Hard iteration cap.
 - Extensible forever via **user-defined skills** (SKILL.md-style) and **MCP** plugin catalog.
 
 ### #6 Safety layer (hardened)
@@ -77,7 +79,7 @@ Every tool call passes a policy gate.
 All local, private embeddings.
 - **Working memory:** current conversation, tool outputs, active goals.
 - **Long-term:** local vector store (semantic) + hybrid retrieval (semantic + keyword + rerank). Facts + preferences.
-- **Procedural / skill library:** learned skills stored as **tested code** (not just text), self-verified with unit tests before registration; reused on similar tasks. "Teach Mode" = demonstrate once → new skill.
+- **Procedural / skill library:** learned skills stored as **tested code** (not just text), self-verified with unit tests before registration; reused on similar tasks. "Teach Mode" = demonstrate once → new skill. Skills also serve as **cached macros/trajectories** — a known task (e.g. "book flight") replays its routine and skips re-planning entirely (the dominant latency cost). Cached macros are invalidated when the target UI/API changes.
 - **Reflection loop:** after each task, record what worked/failed and the user's correction → distill a playbook. **Reflection is always paired with verification** — self-correction only helps when the result is externally checked.
 - **Staleness/conflict handling (the known-hard part):** on write, semantic-compare to existing memory and decide add/update/delete/no-op; timestamp facts; forgetting/decay for stale low-value items; dedup; strip secrets (memory-poisoning defense).
 - Async writes (keep persistence off the response latency path).
@@ -88,10 +90,14 @@ For big jobs: planner decomposes into independent subtasks → launches N worker
 ### #9 Dashboard (local web UI on localhost)
 Glass cockpit: live action timeline (done/running/blocked/upcoming), inline approve/deny prompts, audit log, **live cost display + budget alerts**, trace replay. Interrupt/steer mid-task; resume-from-checkpoint.
 
-### #10 Perception / Context *(new)*
+### #10 Perception / Context *(new, speed-critical)*
+Perception latency dominates computer-use, so this is engineered for "see instantly":
+- **AX-tree first:** read macOS AXUIElement (~50 ms) as the primary channel — ~40–100× faster than the screenshot→vision pipeline (~2.5 s). Reduces a screen to compact structured tokens.
+- **Vision only as fallback:** when the AX tree is empty/stale (canvas, custom-drawn, legacy UIs), use a **small on-device VLM** — Apple FastVLM (≈85× faster time-to-first-token), Ferret-UI Lite 3B, or Holo2-4B via MLX/CoreML. Sub-second, local, no cloud round-trip.
+- **Cascade:** the small local model grounds elements/coords; the large planner model is invoked only to decide the next action.
+- **Frame-diff + zoom:** capture at low FPS, diff frames, re-encode only changed regions; downscale full frames and zoom-in only around the predicted target (avoids encoding the whole screen each step).
 - Active-app / front-window / selection awareness — "do this with what I'm looking at."
-- Clipboard, calendar, location context.
-- OCR/vision for PDFs, images, charts.
+- Clipboard, calendar, location context. OCR/vision for PDFs, images, charts.
 - Feeds context into the planner so commands can be terse.
 
 ### #11 Proactivity / Triggers *(new)*
@@ -99,15 +105,26 @@ Glass cockpit: live action timeline (done/running/blocked/upcoming), inline appr
 - Notifications on completion/failure/needs-input; **quiet hours** to avoid nagging.
 - Turns it from "answers when asked" into a real assistant.
 
+### #12 Fast-Path Execution Engine *(new, cross-cutting)*
+The component that makes tasks fast instead of plodding. It governs *how* every task is executed, not *what*.
+- **Abstraction-ladder routing (biggest win):** always attempt the highest tool tier that can do the job — **Tier 0 API/MCP/deeplink → Tier 1 local actions → Tier 2 headless DOM → Tier 3 pixels** (see #5). "Tool over GUI": a flight task calls a flight MCP or builds a Google Flights deeplink instead of clicking a site.
+- **Parallel option-gathering:** fan out independent lookups concurrently (compare N flights at once); wall-clock = slowest call, not the sum. Return one ranked table so the human decides once.
+- **Persistent auth sessions:** reuse saved logged-in browser context (Playwright persistent context); never re-login per task.
+- **Targeted human handoff:** pause only for the ~10-second sensitive step (login/payment); pre-fill everything up to that gate so the agent never stalls on 2FA/captcha.
+- **Loop/waste guards:** detect repeated tool+args, cap iterations, prefer event-waits over polling, use memory-pointers instead of re-perceiving known state, verify-before-claiming-done.
+- **Latency budget targets:** <100 ms = feels instant (UI feedback); <1 s = responsive; >10 s = user assumes it broke. Show progress/optimistic feedback to keep *perceived* latency low even when a round-trip is slower.
+- Works with #3 (plan-then-execute, prompt caching, speculative read-only), #7 (macro replay), #8 (parallel workers), #10 (AX-first perception).
+
 ## 5. Data flow
 
 ```
 voice/text in
   → Whisper STT (local)
   → planner (+ perception/context #10, + retrieved memory #7)
+  → fast-path #12: known task? replay cached macro #7 : plan-then-execute #3
   → [simple: core loop #3] | [big: orchestrator #8 fans out workers]
   → each proposed action → safety gate #6 (auto | ask | block)
-  → tool #5 runs (Tier1/2/3) → observe result → loop
+  → fast-path #12 routes to highest tool tier (T0 API/deeplink → T3 pixels) → tool #5 runs → observe → loop
   → reflection writes memory #7
   → TTS / text reply (+ dashboard #9 live trace)
 ```
@@ -126,15 +143,15 @@ TDD on the must-not-fail parts: core loop, tool registry, **risk classifier** (m
 
 ## 9. Tech stack (proposed)
 
-Python 3.12, macOS Apple Silicon. LiteLLM (model routing), Ollama (local models), Whisper.cpp / pywhispercpp (STT), Piper or `say` (TTS), Playwright (browser), `osascript` (AppleScript apps), pyautogui/cliclick + screenshots (computer-use), local vector store (Chroma or sqlite-vec) + local embeddings, FastAPI + small web UI (dashboard), `rumps` (menubar), Google API client (Gmail/Calendar). Final library picks confirmed per-spec under the best+cheapest+fastest rule.
+Python 3.12, macOS Apple Silicon. LiteLLM (model routing), Ollama (local models), Whisper.cpp / pywhispercpp (STT), Piper or `say` (TTS), Playwright + persistent context (headless DOM browser), `osascript` (AppleScript apps), MCP client (Tier-0 connectors), pyobjc AXUIElement + ScreenCaptureKit + Vision OCR (AX-first perception), on-device VLM via MLX/CoreML — FastVLM / Ferret-UI Lite 3B / Holo2-4B (vision fallback), pyautogui/cliclick (pixel computer-use, last resort), local vector store (Chroma or sqlite-vec) + local embeddings, FastAPI + small web UI (dashboard), `rumps` (menubar), Google API client (Gmail/Calendar). Final library picks confirmed per-spec under the best+cheapest+fastest rule.
 
 ## 10. Build order — each its own spec → plan → build
 
-1. **Spec 1 (first):** core loop + tool bus + model router + Tier-1 tools (files, shell, code) + safety gate (risk tiers, deterministic pre-filters, egress default-deny, audit log) + minimal memory + text interface. → real, safe, useful agent, fast.
+1. **Spec 1 (first):** core loop (plan-then-execute + prompt caching) + tool bus + model router + Tier-0/1 tools (files, shell, code) + safety gate (risk tiers, deterministic pre-filters, egress default-deny, audit log) + minimal memory + text interface. → real, safe, useful agent, fast.
 2. **Spec 2:** memory + self-learning (reflection, skill library, staleness handling).
 3. **Spec 3:** voice (Whisper + TTS) + menubar daemon + kill switch.
 4. **Spec 4:** orchestrator + parallel workers + budget caps.
-5. **Spec 5:** remaining tools (browser, Mac apps, Gmail, computer-use, perception #10) + proactivity #11 + dashboard #9.
+5. **Spec 5:** Fast-Path Engine #12 + Perception #10 (AX-first + on-device VLM) + remaining tools (Tier-0 MCP/deeplinks, Mac apps, Gmail, headless browser, computer-use) + proactivity #11 + dashboard #9.
 
 Everything requested lands by Spec 5; Spec 1 is usable much sooner.
 
