@@ -23,6 +23,15 @@ def main() -> None:
     elif cmd == "dashboard":
         from jarvis.dashboard import run
         run()
+    elif cmd in ("schedule", "daemon"):
+        from jarvis.daemon import ProactiveDaemon
+        d = ProactiveDaemon()
+        n = d.load()
+        print(f"proactive daemon: {n} scheduled job(s). ticking every 5s, Ctrl-C to stop.")
+        try:
+            d.run_forever()
+        except KeyboardInterrupt:
+            print("\nstopped")
     elif cmd == "voice":
         from jarvis.app import build_agent
         from jarvis.voice.daemon import VoiceDaemon

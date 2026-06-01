@@ -1,15 +1,61 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 import litellm
 
 from jarvis.config import Config
+from jarvis.cost import CostMeter
 
 _HARD_KEYWORDS = (
     "debug", "architect", "plan", "refactor", "design", "complex", "why",
 )
+
+
+def _cost_meter() -> CostMeter:
+    """Module-level singleton; honors JARVIS_COST_FILE for tests/overrides."""
+    path = os.environ.get("JARVIS_COST_FILE") or None
+    global _METER
+    if _METER is None or str(_METER.path) != str(CostMeter(path).path):
+        _METER = CostMeter(path)
+    return _METER
+
+
+_METER: CostMeter | None = None
+
+
+def _track_usage(resp: Any, model: str) -> dict[str, Any] | None:
+    """Best-effort token/cost capture; never raises into the chat path.
+
+    Returns a usage dict when the response carried a usage object, else
+    ``None`` so callers can keep the legacy 3-key result shape untouched.
+    """
+    try:
+        u = getattr(resp, "usage", None)
+        if u is None:
+            return None
+        usage = {
+            "prompt_tokens": int(getattr(u, "prompt_tokens", 0) or 0),
+            "completion_tokens": int(getattr(u, "completion_tokens", 0) or 0),
+            "usd": 0.0,
+        }
+        try:
+            usage["usd"] = float(
+                litellm.completion_cost(completion_response=resp) or 0.0
+            )
+        except Exception:  # noqa: BLE001 - local models are free; cost is optional
+            usage["usd"] = 0.0
+        _cost_meter().record(
+            model,
+            usage["prompt_tokens"],
+            usage["completion_tokens"],
+            usage["usd"],
+        )
+        return usage
+    except Exception:  # noqa: BLE001 - usage tracking must never break chat
+        return None
 
 
 def looks_hard(text: str) -> bool:
@@ -78,4 +124,8 @@ class ModelRouter:
             tools=tools,
             tool_choice="auto" if tools else None,
         )
-        return _normalize(resp, model)
+        out = _normalize(resp, model)
+        usage = _track_usage(resp, model)
+        if usage is not None:
+            out["usage"] = usage
+        return out

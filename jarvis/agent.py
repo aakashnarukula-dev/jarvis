@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 from jarvis.config import Config
-from jarvis.fastpath import LoopGuard
+from jarvis.fastpath import LoopGuard, tier_for
 from jarvis.memory import Memory
 from jarvis.router import ModelRouter
 from jarvis.safety import SafetyGate
@@ -12,10 +12,12 @@ from jarvis.tools.base import ToolBus
 SYSTEM_PROMPT = (
     "You are Jarvis, a local autonomous agent running on the user's Mac. "
     "You accomplish tasks by calling tools. Plan briefly, then act: prefer the "
-    "fewest tool calls that get the job done. After acting, verify the result "
-    "before claiming success. Be concise. If a tool is blocked or denied, adapt "
-    "or explain rather than retrying the same thing. When the task is done, give a "
-    "short final answer with no tool call."
+    "fewest tool calls that get the job done. Prefer the fastest tool tier that can "
+    "do the job — a direct API/deeplink over a browser, a browser over screen "
+    "clicking. After acting, verify the result before claiming success. Be concise. "
+    "If a tool is blocked or denied, adapt or explain rather than retrying the same "
+    "thing. For a large task you may call the `delegate` tool to run subtasks in "
+    "parallel. When the task is done, give a short final answer with no tool call."
 )
 
 _HARD_HINTS = ("debug", "architect", "design", "refactor", "plan", "why",
@@ -28,11 +30,13 @@ def _looks_hard(text: str) -> bool:
 
 
 class Agent:
-    """The core reason -> act -> observe loop (Spec 1)."""
+    """The core reason -> act -> observe loop, wired to memory, self-learning,
+    perception, fast-path tool ordering, and macro recording."""
 
     def __init__(self, config: Config, router: ModelRouter, bus: ToolBus,
                  safety: SafetyGate, memory: Memory, max_steps: int = 12,
-                 on_event=None) -> None:
+                 on_event=None, *, reflection=None, skills=None, macro=None,
+                 perception=None, learn: bool = False, fast_path: bool = True) -> None:
         self.config = config
         self.router = router
         self.bus = bus
@@ -40,6 +44,12 @@ class Agent:
         self.memory = memory
         self.max_steps = max_steps
         self.on_event = on_event  # optional Callable[[dict], None] for live UIs
+        self.reflection = reflection  # learning.Reflection
+        self.skills = skills          # skills.SkillManager
+        self.macro = macro            # fastpath.MacroCache
+        self.perception = perception  # perception.Perception
+        self.learn = learn
+        self.fast_path = fast_path
 
     def _emit(self, event: dict) -> None:
         if self.on_event:
@@ -48,12 +58,51 @@ class Agent:
             except Exception:
                 pass
 
+    def _tool_specs(self) -> list[dict]:
+        specs = self.bus.specs()
+        if not self.fast_path:
+            return specs
+        return sorted(specs, key=lambda s: tier_for(s["function"]["name"]))
+
     def _context(self, user_input: str) -> list[dict]:
         msgs: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+        if self.perception:
+            try:
+                app = self.perception.active_app()
+                win = self.perception.front_window_title()
+                if app:
+                    msgs.append({"role": "system",
+                                 "content": f"On screen now: app={app} window={win!r}."})
+            except Exception:
+                pass
+
         facts = self.memory.search(user_input, k=5)
         if facts:
             msgs.append({"role": "system",
                          "content": "Known preferences/facts:\n- " + "\n- ".join(facts)})
+
+        if self.skills:
+            try:
+                rel = self.skills.relevant(user_input, k=3)
+                if rel:
+                    lines = [f"{s['name']}: {s['description']}" for s in rel]
+                    msgs.append({"role": "system",
+                                 "content": "Learned skills you can reuse:\n- "
+                                            + "\n- ".join(lines)})
+            except Exception:
+                pass
+
+        if self.macro:
+            try:
+                steps = self.macro.get(user_input)
+                if steps:
+                    names = ", ".join(s.get("name", "?") for s in steps)
+                    msgs.append({"role": "system",
+                                 "content": f"You solved a similar task before using: {names}."})
+            except Exception:
+                pass
+
         msgs.extend(self.memory.recent(n=20))
         msgs.append({"role": "user", "content": user_input})
         return msgs
@@ -78,20 +127,37 @@ class Agent:
                            "risk": risk, "ok": result.ok})
         return result.as_text()
 
+    def _finish(self, user_input: str, reply: str, ran_steps: list[dict]) -> None:
+        """After a task: record a replayable macro and reflect into memory."""
+        if not ran_steps:
+            return
+        if self.macro:
+            try:
+                self.macro.put(user_input, ran_steps)
+            except Exception:
+                pass
+        if self.learn and self.reflection:
+            try:
+                self.reflection.reflect(user_input, self.memory.recent(10), reply)
+            except Exception:
+                pass
+
     def run(self, user_input: str) -> str:
         self.memory.add_message("user", user_input)
         messages = self._context(user_input)
         hard = _looks_hard(user_input)
         guard = LoopGuard(max_steps=self.max_steps * 4)
+        ran_steps: list[dict] = []
 
         for _ in range(self.max_steps):
             self._emit({"type": "think", "hard": hard})
-            resp = self.router.chat(messages, tools=self.bus.specs(), hard=hard)
+            resp = self.router.chat(messages, tools=self._tool_specs(), hard=hard)
             content, calls = resp.get("content"), resp.get("tool_calls") or []
 
             if not calls:
                 reply = content or "(no response)"
                 self.memory.add_message("assistant", reply)
+                self._finish(user_input, reply, ran_steps)
                 self._emit({"type": "final", "text": reply})
                 return reply
 
@@ -116,6 +182,8 @@ class Agent:
                 out = self._run_tool(c["name"], c["args"])
                 blocked = out.startswith(("BLOCKED", "DECLINED"))
                 ok = not (blocked or out.startswith("ERROR"))
+                if ok:
+                    ran_steps.append({"name": c["name"], "args": c["args"]})
                 self._emit({"type": "tool_result", "name": c["name"], "ok": ok,
                             "blocked": blocked, "output": out})
                 messages.append({"role": "tool", "tool_call_id": c["id"], "content": out})

@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from jarvis.agent import Agent
-from jarvis.config import Config
+from jarvis.config import HOME, Config
+from jarvis.fastpath import MacroCache
+from jarvis.learning import Reflection
 from jarvis.memory import Memory
 from jarvis.router import ModelRouter
 from jarvis.safety import SafetyGate
+from jarvis.skills import SkillManager
+from jarvis.tools.agent_tools import RememberTool, SaveSkillTool
 from jarvis.tools.base import ToolBus
 from jarvis.tools.code import PythonTool
 from jarvis.tools.files import (
@@ -93,13 +97,36 @@ def default_bus(config: Config) -> ToolBus:
     return bus
 
 
-def build_agent(config: Config | None = None, auto_approve: bool = False) -> Agent:
+def build_agent(config: Config | None = None, auto_approve: bool = False, *,
+                learn: bool = True, include_delegate: bool = True) -> Agent:
     config = config or Config()
     config.auto_approve = auto_approve
+    router = ModelRouter(config)
+    memory = Memory(config)
+    skills = SkillManager(config)
+
+    bus = default_bus(config)
+    bus.register(RememberTool(memory))
+    bus.register(SaveSkillTool(skills))
+    if include_delegate:
+        try:
+            from jarvis.tools.delegate import DelegateTool
+            bus.register(DelegateTool())
+        except Exception:
+            pass
+
+    perception = None
+    try:
+        from jarvis.perception import Perception
+        perception = Perception()
+    except Exception:
+        perception = None
+
     return Agent(
-        config,
-        ModelRouter(config),
-        default_bus(config),
-        SafetyGate(config),
-        Memory(config),
+        config, router, bus, SafetyGate(config), memory,
+        reflection=Reflection(config, router),
+        skills=skills,
+        macro=MacroCache(path=str(HOME / "macros.json")),
+        perception=perception,
+        learn=learn,
     )

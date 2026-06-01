@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING
 
 from jarvis.config import Config
+from jarvis.cost import CostMeter
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -181,8 +183,10 @@ def create_app(config: Config) -> "FastAPI":
 
     @app.get("/api/cost")
     def cost() -> dict:
-        return {"total_usd": 0.0,
-                "note": "cost tracking lands with the router meter"}
+        meter = CostMeter(os.environ.get("JARVIS_COST_FILE") or None)
+        body = meter.total()
+        body["note"] = "live totals from the router meter"
+        return body
 
     return app
 

@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are scaffolded and tested (**204 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**231 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -13,7 +13,8 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 
 - **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
   with loop-detection so it never spins.
-- **31 tools** (+ any MCP servers) across the speed/abstraction ladder:
+- **34 tools** (+ any MCP servers) across the speed/abstraction ladder:
+  - *self/agent:* `remember` `save_skill` `delegate` (fan out parallel sub-agents)
   - *local:* `read_file` `write_file` `edit_file` `apply_patch` `list_dir` `shell` `run_python`
   - *jobs:* `process_start` `process_list` `process_logs` `process_stop` (background, non-blocking)
   - *web:* `web_search` `web_fetch`
@@ -64,7 +65,8 @@ pip install -e ".[google]"     # Gmail/Calendar API  (creds -> ~/.jarvis/google_
 python -m jarvis              # coder TUI (default) — multi-pane, live tool traces + diffs
 python -m jarvis repl         # plain text REPL
 python -m jarvis repl --auto --learn   # REPL: auto-approve + reflect into playbooks
-python -m jarvis dashboard    # http://127.0.0.1:8787 (JetBrains Mono cockpit)
+python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit: live audit + cost meter)
+python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedule.json)
 python -m jarvis voice        # menubar voice daemon (needs .[voice] + GUI)
 ```
 
@@ -74,7 +76,7 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 ## Test
 
 ```bash
-pytest          # 204 tests
+pytest          # 231 tests
 ```
 
 ## Vs OpenClaw / Hermes
