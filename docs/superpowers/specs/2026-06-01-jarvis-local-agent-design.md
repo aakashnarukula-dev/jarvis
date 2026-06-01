@@ -43,8 +43,12 @@ An always-on macOS menubar daemon you control by voice or text. It reasons, pick
 ### #1 Daemon + menubar app
 Always-on process. Mic, hotkey, status light, audit view, and a **global kill switch** that instantly revokes tool permissions and halts all workers/queues.
 
-### #2 Voice I/O (local)
-Whisper.cpp STT + local TTS (macOS `say` or Piper for nicer voice). Push-to-talk hotkey in v1; "Hey Jarvis" wake-word later. **No audio leaves the Mac.** Spoken read-back confirmation for high-stakes actions. (Barge-in/persona polish deferred.)
+### #2 Voice I/O (local) — listen + speak + on-screen waveform HUD
+Two-way voice, fully local:
+- **Listen:** Whisper.cpp STT. Push-to-talk hotkey in v1; "Hey Jarvis" wake-word later. No audio leaves the Mac.
+- **Speak:** local TTS (macOS `say` or Piper for a nicer voice) reads replies back. Spoken read-back confirmation for high-stakes actions.
+- **Voice HUD overlay (the Jarvis look):** a translucent, always-on-top, click-through window with a reactive animation that reflects state — **idle** (dormant orb / menubar dot) → **listening** (live waveform driven by mic amplitude) → **thinking** (pulsing/processing) → **speaking** (waveform synced to the TTS audio being played). Optional live caption of what it heard / is saying. Style (linear waveform vs orb vs bars) configurable; default = reactive waveform + orb. Renders via a transparent overlay window fed real-time mic RMS (listening) and TTS playback envelope (speaking).
+- (Barge-in / acoustic echo cancellation / persona polish still deferred — the HUD itself is in.)
 
 ### #3 Agent core (the loop)
 The brain we own: `reason → plan → pick tool → act → observe → repeat`. Owns system prompt and tool-calling protocol. Supports **Plan Mode**: present the plan for approval before acting.
@@ -147,13 +151,13 @@ TDD on the must-not-fail parts: core loop, tool registry, **risk classifier** (m
 
 ## 9. Tech stack (proposed)
 
-Python 3.12, macOS Apple Silicon. LiteLLM (model routing), Ollama (local models), Whisper.cpp / pywhispercpp (STT), Piper or `say` (TTS), Playwright + persistent context (headless DOM browser), `osascript` (AppleScript apps), MCP client (Tier-0 connectors), pyobjc AXUIElement + ScreenCaptureKit + Vision OCR (AX-first perception), on-device VLM via MLX/CoreML — FastVLM / Ferret-UI Lite 3B / Holo2-4B (vision fallback), pyautogui/cliclick (pixel computer-use, last resort), local vector store (Chroma or sqlite-vec) + local embeddings, FastAPI + small web UI (dashboard), `rumps` (menubar), Google API client (Gmail/Calendar). Final library picks confirmed per-spec under the best+cheapest+fastest rule.
+Python 3.12, macOS Apple Silicon. LiteLLM (model routing), Ollama (local models), Whisper.cpp / pywhispercpp (STT), Piper or `say` (TTS), Playwright + persistent context (headless DOM browser), `osascript` (AppleScript apps), MCP client (Tier-0 connectors), pyobjc AXUIElement + ScreenCaptureKit + Vision OCR (AX-first perception), on-device VLM via MLX/CoreML — FastVLM / Ferret-UI Lite 3B / Holo2-4B (vision fallback), pyautogui/cliclick (pixel computer-use, last resort), local vector store (Chroma or sqlite-vec) + local embeddings, FastAPI + small web UI (dashboard), `rumps` (menubar), transparent always-on-top overlay window (PyObjC NSWindow or pywebview) rendering the voice-HUD waveform via canvas/WebGL fed by mic RMS + TTS envelope, Google API client (Gmail/Calendar). Final library picks confirmed per-spec under the best+cheapest+fastest rule.
 
 ## 10. Build order — each its own spec → plan → build
 
 1. **Spec 1 (first):** core loop (plan-then-execute + prompt caching) + tool bus + model router + Tier-0/1 tools (files, shell, code) + safety gate (risk tiers, deterministic pre-filters, egress default-deny, audit log) + minimal memory + text interface. → real, safe, useful agent, fast.
 2. **Spec 2:** memory + self-learning (reflection, skill library, staleness handling).
-3. **Spec 3:** voice (Whisper + TTS) + menubar daemon + kill switch.
+3. **Spec 3:** voice (Whisper STT + TTS) + **voice HUD overlay** (reactive waveform/orb) + menubar daemon + kill switch.
 4. **Spec 4:** orchestrator + parallel workers + budget caps.
 5. **Spec 5:** Fast-Path Engine #12 + Perception #10 (AX-first + on-device VLM) + remaining tools (Tier-0 MCP/deeplinks, Mac apps, Gmail, headless browser, computer-use) + proactivity #11 + dashboard #9.
 
