@@ -1,0 +1,252 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+import pytest
+
+from jarvis.voice import hud as hud_mod
+from jarvis.voice import tts as tts_mod
+from jarvis.voice.daemon import VoiceDaemon
+from jarvis.voice.hud import HUD, HUDState, overlay_html_path
+from jarvis.voice.stt import STT
+from jarvis.voice.tts import TTS
+
+
+@dataclass
+class FakeProc:
+    returncode: int = 0
+    stdout: str = ""
+    stderr: str = ""
+
+
+class Capture:
+    """Records calls to subprocess.run and returns a canned FakeProc."""
+
+    def __init__(self, proc: FakeProc | None = None):
+        self.calls: list[dict] = []
+        self.proc = proc or FakeProc()
+
+    def __call__(self, argv, *args, **kwargs):
+        self.calls.append({"argv": argv, "args": args, "kwargs": kwargs})
+        return self.proc
+
+    @property
+    def last(self) -> dict:
+        return self.calls[-1]
+
+
+# ---- TTS -------------------------------------------------------------------
+
+def test_tts_builds_say_argv_with_text(monkeypatch):
+    cap = Capture()
+    monkeypatch.setattr(tts_mod.subprocess, "run", cap)
+    assert TTS().speak("hello world") is True
+    assert cap.last["argv"] == ["say", "hello world"]
+
+
+def test_tts_includes_voice_flag(monkeypatch):
+    cap = Capture()
+    monkeypatch.setattr(tts_mod.subprocess, "run", cap)
+    assert TTS().speak("hi", voice="Samantha") is True
+    assert cap.last["argv"] == ["say", "-v", "Samantha", "hi"]
+
+
+def test_tts_empty_text_does_not_run(monkeypatch):
+    cap = Capture()
+    monkeypatch.setattr(tts_mod.subprocess, "run", cap)
+    assert TTS().speak("   ") is False
+    assert cap.calls == []
+
+
+def test_tts_nonzero_return_is_false(monkeypatch):
+    cap = Capture(FakeProc(returncode=1, stderr="boom"))
+    monkeypatch.setattr(tts_mod.subprocess, "run", cap)
+    assert TTS().speak("hi") is False
+
+
+def test_tts_exception_is_false(monkeypatch):
+    def boom(*a, **k):
+        raise OSError("no say")
+
+    monkeypatch.setattr(tts_mod.subprocess, "run", boom)
+    assert TTS().speak("hi") is False
+
+
+def test_tts_available(monkeypatch):
+    monkeypatch.setattr(tts_mod.shutil, "which", lambda _: "/usr/bin/say")
+    assert TTS().available() is True
+    monkeypatch.setattr(tts_mod.shutil, "which", lambda _: None)
+    assert TTS().available() is False
+
+
+# ---- STT -------------------------------------------------------------------
+
+def test_stt_transcribe_raises_clear_error_when_backend_missing(monkeypatch):
+    stt = STT(backend="whisper")
+    monkeypatch.setattr(stt, "available", lambda: False)
+    with pytest.raises(RuntimeError, match="install whisper"):
+        stt.transcribe("/tmp/x.wav")
+
+
+def test_stt_unknown_backend_raises():
+    with pytest.raises(RuntimeError, match="unknown STT backend"):
+        STT(backend="nope").transcribe("/tmp/x.wav")
+
+
+def test_stt_available_false_without_whisper():
+    # whisper is not installed in the test env -> import-free check is False.
+    assert STT(backend="whisper").available() is False
+
+
+def test_stt_import_does_not_require_whisper():
+    # Constructing never imports the backend.
+    STT()
+
+
+# ---- HUD -------------------------------------------------------------------
+
+def test_hud_default_state_is_idle():
+    h = HUD()
+    assert h.state is HUDState.IDLE
+    assert h.snapshot()["state"] == "idle"
+    assert h.snapshot()["active"] is False
+
+
+def test_hud_state_transitions():
+    h = HUD()
+    assert h.set_state(HUDState.LISTENING) is HUDState.LISTENING
+    assert h.snapshot()["active"] is True
+    h.set_state(HUDState.SPEAKING)
+    assert h.state is HUDState.SPEAKING
+
+
+def test_hud_accepts_string_state():
+    h = HUD()
+    h.set_state("thinking")
+    assert h.state is HUDState.THINKING
+
+
+def test_hud_amplitude_clamped():
+    h = HUD()
+    assert h.set_amplitude(2.0) == 1.0
+    assert h.set_amplitude(-1.0) == 0.0
+    h.set_state(HUDState.LISTENING)
+    h.set_amplitude(0.5)
+    assert h.snapshot()["amplitude"] == 0.5
+
+
+def test_hud_idle_and_thinking_reset_amplitude():
+    h = HUD(HUDState.LISTENING)
+    h.set_amplitude(0.8)
+    h.set_state(HUDState.THINKING)
+    assert h.amplitude == 0.0
+    h.set_amplitude(0.8)
+    h.set_state(HUDState.IDLE)
+    assert h.amplitude == 0.0
+
+
+def test_overlay_html_path_points_at_existing_mock():
+    p = overlay_html_path()
+    assert p.endswith(os.path.join("docs", "mockups", "voice-hud-mock.html"))
+    assert os.path.isfile(p)
+
+
+def test_launch_overlay_raises_clear_error_when_pywebview_missing(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *a, **k):
+        if name == "webview":
+            raise ImportError("no pywebview")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(RuntimeError, match="pywebview"):
+        hud_mod.launch_overlay()
+
+
+# ---- VoiceDaemon -----------------------------------------------------------
+
+class FakeAgent:
+    def __init__(self, reply: str = "hi"):
+        self.reply = reply
+        self.seen: list[str] = []
+
+    def run(self, text: str) -> str:
+        self.seen.append(text)
+        return self.reply
+
+
+@dataclass
+class RecordingTTS:
+    spoken: list[str] = field(default_factory=list)
+
+    def speak(self, text: str, voice: str | None = None) -> bool:
+        self.spoken.append(text)
+        return True
+
+
+class TrackingHUD(HUD):
+    def __init__(self) -> None:
+        super().__init__()
+        self.history: list[HUDState] = [self.state]
+
+    def set_state(self, state):
+        s = super().set_state(state)
+        self.history.append(s)
+        return s
+
+
+def test_daemon_handle_utterance_returns_reply_and_speaks():
+    agent, tts, hud = FakeAgent("hi"), RecordingTTS(), TrackingHUD()
+    d = VoiceDaemon(agent, tts=tts, hud=hud)
+    assert d.handle_utterance("hello") == "hi"
+    assert agent.seen == ["hello"]
+    assert tts.spoken == ["hi"]
+
+
+def test_daemon_drives_states_idle_to_idle():
+    agent, hud = FakeAgent("hi"), TrackingHUD()
+    d = VoiceDaemon(agent, tts=RecordingTTS(), hud=hud)
+    d.handle_utterance("hello")
+    assert hud.history == [
+        HUDState.IDLE,
+        HUDState.THINKING,
+        HUDState.SPEAKING,
+        HUDState.IDLE,
+    ]
+    assert hud.state is HUDState.IDLE
+
+
+def test_daemon_listen_once_transcribes_then_handles(monkeypatch):
+    agent, hud = FakeAgent("ok"), TrackingHUD()
+    stt = STT()
+    monkeypatch.setattr(stt, "transcribe", lambda p: "spoken text")
+    d = VoiceDaemon(agent, tts=RecordingTTS(), stt=stt, hud=hud)
+    assert d.listen_once("/tmp/a.wav") == "ok"
+    assert agent.seen == ["spoken text"]
+    assert hud.history[1] is HUDState.LISTENING
+
+
+def test_daemon_defaults_construct_without_optional_deps():
+    d = VoiceDaemon(FakeAgent())
+    assert isinstance(d.tts, TTS)
+    assert isinstance(d.stt, STT)
+    assert isinstance(d.hud, HUD)
+
+
+def test_daemon_menubar_raises_clear_error_when_rumps_missing(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *a, **k):
+        if name == "rumps":
+            raise ImportError("no rumps")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(RuntimeError, match="rumps"):
+        VoiceDaemon(FakeAgent()).menubar()

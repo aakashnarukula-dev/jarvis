@@ -16,14 +16,57 @@ from jarvis.tools.files import (
 from jarvis.tools.shell import ShellTool
 
 
+def _register_optional(bus: ToolBus) -> None:
+    """Register the broader tool tiers. Each group is import-guarded so a
+    missing optional dep never breaks the core bus; the tools themselves
+    return a helpful error at call time if their dep/creds are absent."""
+    tools: list = []
+    try:
+        from jarvis.tools.macapps import (
+            CalendarEventTool, CreateNoteTool, NotificationTool,
+            OpenAppTool, SendIMessageTool,
+        )
+        tools += [OpenAppTool(), NotificationTool(), CreateNoteTool(),
+                  CalendarEventTool(), SendIMessageTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.context import (
+            ActiveAppTool, ClipboardReadTool, ClipboardWriteTool,
+        )
+        tools += [ClipboardReadTool(), ClipboardWriteTool(), ActiveAppTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.browser import BrowserActionTool, BrowserNavigateTool
+        tools += [BrowserNavigateTool(), BrowserActionTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.computer import (
+            ClickTool, KeyPressTool, ScreenshotTool, TypeTextTool,
+        )
+        tools += [ScreenshotTool(), ClickTool(), TypeTextTool(), KeyPressTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.google import (
+            CalendarCreateTool, CalendarListTool, GmailSearchTool, GmailSendTool,
+        )
+        tools += [GmailSearchTool(), GmailSendTool(),
+                  CalendarListTool(), CalendarCreateTool()]
+    except Exception:
+        pass
+    for t in tools:
+        bus.register(t)
+
+
 def default_bus(config: Config) -> ToolBus:
     bus = ToolBus()
-    bus.register(ReadFileTool())
-    bus.register(WriteFileTool())
-    bus.register(EditFileTool())
-    bus.register(ListDirTool())
-    bus.register(ShellTool(cwd=str(config.workspace)))
-    bus.register(PythonTool())
+    for t in (ReadFileTool(), WriteFileTool(), EditFileTool(), ListDirTool(),
+              ShellTool(cwd=str(config.workspace)), PythonTool()):
+        bus.register(t)
+    _register_optional(bus)
     return bus
 
 

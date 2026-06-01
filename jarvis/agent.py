@@ -3,11 +3,11 @@ from __future__ import annotations
 import json
 
 from jarvis.config import Config
+from jarvis.fastpath import LoopGuard
 from jarvis.memory import Memory
 from jarvis.router import ModelRouter
 from jarvis.safety import SafetyGate
 from jarvis.tools.base import ToolBus
-from jarvis.types import Risk
 
 SYSTEM_PROMPT = (
     "You are Jarvis, a local autonomous agent running on the user's Mac. "
@@ -73,6 +73,7 @@ class Agent:
         self.memory.add_message("user", user_input)
         messages = self._context(user_input)
         hard = _looks_hard(user_input)
+        guard = LoopGuard(max_steps=self.max_steps * 4)
 
         for _ in range(self.max_steps):
             resp = self.router.chat(messages, tools=self.bus.specs(), hard=hard)
@@ -91,9 +92,19 @@ class Agent:
                     "function": {"name": c["name"], "arguments": json.dumps(c["args"])},
                 } for c in calls],
             })
+            looped = False
             for c in calls:
+                if guard.check(c["name"], c["args"]):
+                    messages.append({"role": "tool", "tool_call_id": c["id"],
+                                     "content": "STOP: repeated/looping action aborted."})
+                    looped = True
+                    continue
                 out = self._run_tool(c["name"], c["args"])
                 messages.append({"role": "tool", "tool_call_id": c["id"], "content": out})
+            if looped:
+                reply = "Stopped: detected a repeating loop and aborted to avoid waste."
+                self.memory.add_message("assistant", reply)
+                return reply
 
         reply = "Stopped: hit the step limit before finishing."
         self.memory.add_message("assistant", reply)

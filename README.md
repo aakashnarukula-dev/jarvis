@@ -1,21 +1,39 @@
 # Jarvis
 
-Local autonomous Mac agent. This repo currently implements **Spec 1** — the core
-agent loop with a tool bus, model router, safety gate, and minimal memory. See the
-full north-star design in [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
+Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
+north-star design in
+[`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-## What Spec 1 does
+All 5 specs are scaffolded and tested (**170 passing tests**). The
+software-complete subsystems run for real; the hardware/credential-bound ones
+have working interfaces and need a dep, key, or GUI to actually fire (see
+**Status** below).
 
-A text REPL where you give a task and the agent reasons, calls tools, and acts:
+## What it does
 
-- **Tools:** `read_file`, `write_file`, `edit_file`, `list_dir`, `shell`, `run_python`
-- **Model router:** any LLM via [LiteLLM] — local Ollama or cloud (Claude/GPT). Uses
-  the cheap model by default, the strong model for hard tasks.
-- **Safety gate:** read-only/reversible actions run automatically; `shell` / `run_python`
-  and outward file writes ask first; catastrophic commands (`rm -rf /`, `DROP TABLE`, …)
-  are hard-blocked before the model is even consulted. Every action is logged to
-  `~/.jarvis/audit.jsonl`.
-- **Memory:** SQLite-backed conversation history, facts, and preferences.
+- **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
+  with loop-detection so it never spins.
+- **24 tools** across the speed/abstraction ladder:
+  - *local:* `read_file` `write_file` `edit_file` `list_dir` `shell` `run_python`
+  - *Mac apps:* `open_app` `notify` `create_note` `calendar_event` `send_imessage`
+  - *context:* `clipboard_read` `clipboard_write` `active_app`
+  - *browser (DOM):* `browser_open` `browser_do`
+  - *computer-use (pixels):* `screenshot` `click` `type_text` `key_press`
+  - *Google API (Tier-0 fast path):* `gmail_search` `gmail_send` `calendar_list` `calendar_create`
+- **Model router** (`router.py`) — any LLM via LiteLLM (local Ollama / cloud),
+  cheap→strong escalation.
+- **Safety** (`safety.py`) — catastrophic pre-filter (`rm -rf /`, `DROP TABLE`…),
+  ASK/AUTO tiers, JSONL audit at `~/.jarvis/audit.jsonl`.
+- **Memory + self-learning** (`memory.py` `learning.py` `preferences.py`) — SQLite
+  history/facts/prefs, reflection→playbooks, compile-verified skill library, and a
+  confidence gate so it answers its own clarifying questions over time.
+- **Orchestrator** (`orchestrator.py`) — decompose → parallel workers → summaries-only merge.
+- **Fast-path** (`fastpath.py`) — tool-tier ladder, loop guard, macro cache.
+- **Proactivity** (`proactivity.py`) — scheduler, watch-folders, reminders, quiet hours.
+- **Voice** (`voice/`) — macOS `say` TTS, pluggable Whisper STT, HUD state machine
+  driving the bars widget (`docs/mockups/voice-hud-mock.html`), menubar daemon.
+- **Perception** (`perception.py`) — AX-tree-first (fast), screenshot/OCR fallback.
+- **Dashboard** (`dashboard.py`) — local web cockpit: live audit timeline + status.
 
 ## Setup
 
@@ -26,35 +44,43 @@ pip install -e ".[dev]"
 ```
 
 ### Pick a brain
+- **Local (free, private, default):** `brew install ollama && ollama pull llama3.2`
+- **Cloud:** `export ANTHROPIC_API_KEY=...` or `export OPENAI_API_KEY=...`
 
-- **Fully local (default, free, private):** install [Ollama], then
-  `ollama pull llama3.2`. Nothing leaves your Mac.
-- **Cloud:** export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` — the router auto-detects it
-  and uses it for the strong model.
-
-Override models with `JARVIS_MODEL_CHEAP` / `JARVIS_MODEL_STRONG`.
+### Optional capability extras
+```bash
+pip install -e ".[voice]"      # Whisper STT, rumps menubar, pywebview HUD
+pip install -e ".[browser]"    # Playwright (then: playwright install chromium)
+pip install -e ".[vision]"     # pyautogui + pyobjc (computer-use, AX tree)
+pip install -e ".[google]"     # Gmail/Calendar API  (creds -> ~/.jarvis/google_credentials.json)
+```
 
 ## Run
 
 ```bash
-python -m jarvis          # approvals on (safe)
-python -m jarvis --auto   # auto-approve ASK-tier actions (faster, less safe)
+python -m jarvis              # text REPL (approvals on)
+python -m jarvis --auto       # auto-approve ASK tier
+python -m jarvis --learn      # reflect into playbooks after each task
+python -m jarvis dashboard    # http://127.0.0.1:8787
+python -m jarvis voice        # menubar voice daemon (needs .[voice] + GUI)
 ```
-
-Type a task. `/auto` toggles approvals, `/exit` quits.
 
 ## Test
 
 ```bash
-pytest
+pytest          # 170 tests
 ```
 
-## Roadmap (next specs)
+## Status — what's live vs needs setup
 
-2. Memory + self-learning (reflection, skill library, staleness handling)
-3. Voice (Whisper STT + TTS) + menubar waveform widget
-4. Orchestrator + parallel workers
-5. Fast-path engine + perception + browser/Mac-app/computer-use tools + proactivity + dashboard
-
-[LiteLLM]: https://github.com/BerriAI/litellm
-[Ollama]: https://ollama.com
+| Subsystem | State |
+|---|---|
+| Agent loop, router, safety, memory, tools(local), self-learning, orchestrator, fast-path, proactivity, dashboard | **Working + tested.** Needs only a brain (Ollama/key) to act. |
+| Mac-app + clipboard + context tools | **Real** (osascript). Run on your Mac; tests mock them. |
+| Voice TTS (`say`) | **Real** on a Mac. |
+| Voice STT (Whisper) | Interface ready; needs `.[voice]` + a Whisper backend. |
+| Voice menubar + HUD overlay | Interface ready; needs `.[voice]` + GUI session. |
+| Browser tools | Interface ready; needs `.[browser]` + `playwright install`. |
+| Computer-use (click/type) + AX perception | Interface ready; needs `.[vision]` + macOS accessibility permission. |
+| Gmail/Calendar API | Interface ready; needs `.[google]` + OAuth creds. |
+| Vector memory, wake-word, multi-device | Deferred (Spec backlog). |
