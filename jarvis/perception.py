@@ -20,6 +20,15 @@ import subprocess
 from typing import Any
 
 
+_INVISIBLE = "‎‏‪‫‬‭‮﻿​"
+
+
+def _norm_name(s: str | None) -> str:
+    """Normalise an app name for matching: strip bidi/zero-width marks, lowercase.
+    (macOS apps like WhatsApp prefix their name with an invisible LTR mark.)"""
+    return "".join(c for c in (s or "") if c not in _INVISIBLE).strip().lower()
+
+
 def _osascript(script: str) -> str:
     try:
         proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
@@ -64,10 +73,17 @@ class Perception:
 
         ws = NSWorkspace.sharedWorkspace()
         target = None
+        want = _norm_name(app) if app else None
         for r in ws.runningApplications():
-            if (app is None and r.isActive()) or (app and r.localizedName() == app):
-                target = r
-                break
+            if app is None:
+                if r.isActive():
+                    target = r
+                    break
+            else:
+                name = _norm_name(r.localizedName())
+                if name == want or (want and want in name):
+                    target = r
+                    break
         if target is None:
             return []
         ax = AXUIElementCreateApplication(target.processIdentifier())
@@ -93,8 +109,20 @@ class Perception:
             except Exception:
                 return (None, None)
 
+        # Walk the window CONTENT first (chats, fields, buttons) rather than the
+        # menu bar, which otherwise eats the element budget on every app.
+        roots = []
+        fw = attr(ax, "AXFocusedWindow")
+        if fw is not None:
+            roots.append(fw)
+        else:
+            for w in list(attr(ax, "AXWindows") or [])[:3]:
+                roots.append(w)
+        if not roots:
+            roots = [ax]
+
         out: list[dict] = []
-        stack = [(ax, 0)]
+        stack = [(r, 0) for r in roots]
         while stack and len(out) < limit:
             el, depth = stack.pop()
             if depth > 30:
