@@ -75,7 +75,7 @@ class Reflection:
                     {"role": "system", "content": _REFLECT_SYSTEM},
                     {"role": "user", "content": prompt},
                 ],
-                hard=True,
+                hard=False,  # reflection is background bookkeeping -> cheap/local model
             )
             content = (resp or {}).get("content") or ""
         except Exception:  # noqa: BLE001 - reflection must never crash the agent

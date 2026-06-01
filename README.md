@@ -49,8 +49,14 @@ pip install -e ".[dev]"
 ```
 
 ### Pick a brain
-- **Local (free, private, default):** `brew install ollama && ollama pull llama3.2`
-- **Cloud:** `export ANTHROPIC_API_KEY=...` or `export OPENAI_API_KEY=...`
+Default is **hybrid**: cheap tier = local `llama3.2` (free, private — handles the easy
+90%, incl. background reflection), strong tier = **Ollama Cloud `gpt-oss:120b-cloud`**
+(free tier, tool-capable) for hard tasks only.
+- **Enable the cloud strong tier:** `ollama signin` (free account; heavy use is paid).
+  Free alternative: `qwen3-coder-next:cloud`. (`deepseek-v4-flash` is paid-only.)
+- **All-local instead:** `JARVIS_MODEL_STRONG=ollama_chat/llama3.2 python -m jarvis`
+- **Cloud APIs** (Claude/GPT) take precedence if a key is set: `export ANTHROPIC_API_KEY=...`
+- **Override any tier:** `JARVIS_MODEL_CHEAP=...` / `JARVIS_MODEL_STRONG=...` (any LiteLLM slug)
 - **Semantic memory (optional, local):** `ollama pull nomic-embed-text` — meaning-based
   fact recall; without it, memory falls back to keyword search.
 
