@@ -23,6 +23,17 @@ def main() -> None:
     elif cmd == "dashboard":
         from jarvis.dashboard import run
         run()
+    elif cmd == "telegram":
+        from jarvis.app import build_agent
+        from jarvis.channels.telegram import TelegramChannel
+        agent = build_agent(auto_approve=True)
+        try:
+            print("Jarvis on Telegram — text your bot. Ctrl-C to stop.")
+            TelegramChannel().run(lambda text: agent.run(text))
+        except Exception as e:
+            print(f"telegram unavailable: {e}")
+            print("set TELEGRAM_BOT_TOKEN (from @BotFather) and "
+                  "TELEGRAM_ALLOWED_CHAT_IDS=<your chat id>")
     elif cmd in ("schedule", "daemon"):
         from jarvis.daemon import ProactiveDaemon
         d = ProactiveDaemon()

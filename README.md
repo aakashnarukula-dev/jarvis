@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**239 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**306 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -13,8 +13,10 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 
 - **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
   with loop-detection so it never spins.
-- **34 tools** (+ any MCP servers) across the speed/abstraction ladder:
-  - *self/agent:* `remember` `save_skill` `delegate` (fan out parallel sub-agents)
+- **41 tools** (+ any MCP servers) across the speed/abstraction ladder:
+  - *self/agent:* `remember` `save_skill` `delegate` (parallel sub-agents) `use_skill`
+  - *perception/media:* `see` (screenshot → vision model) `speak` `generate_image`
+  - *deeplinks (Tier-0):* `flights_url` `maps_url` `calendar_event_url`
   - *local:* `read_file` `write_file` `edit_file` `apply_patch` `list_dir` `shell` `run_python`
   - *jobs:* `process_start` `process_list` `process_logs` `process_stop` (background, non-blocking)
   - *web:* `web_search` `web_fetch`
@@ -76,6 +78,7 @@ python -m jarvis repl         # plain text REPL
 python -m jarvis repl --auto --learn   # REPL: auto-approve + reflect into playbooks
 python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit: live audit + cost meter)
 python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedule.json)
+python -m jarvis telegram     # text Jarvis from your phone (set TELEGRAM_BOT_TOKEN)
 python -m jarvis voice        # menubar push-to-talk: click Listen -> speak -> it acts + replies
 ```
 
@@ -97,10 +100,13 @@ routing. Gaps **closed** in this round: first-class `web_search`/`web_fetch`,
 `apply_patch` multi-hunk diffs, a background `process` manager, and **MCP client
 support** (use the whole MCP tool ecosystem).
 
-**Backlog (deferred, prioritized):** inbound multi-channel chat (WhatsApp/Telegram/
-Slack), grammar-constrained decoding + JSON-repair loop for rock-solid tool calls on
-small local models, a tool-use eval harness, and a plugin/skills marketplace.
-*(Done: semantic/vector memory — see Memory above. Declined: Docker sandbox — personal use.)*
+**Backlog (deferred):** Slack/Discord/WhatsApp/Signal/iMessage/Email channels (Telegram is
+live), grammar-constrained decoding for local-model tool calls, true blind macro replay,
+live waveform HUD synced to the mic, a TUI per-action approval modal, Google OAuth wiring.
+*(Done this round: vision `see` tool, image-gen, TTS tool, deeplinks, Telegram, prompt-injection
+defense, egress allowlist, tool-use eval harness, skill packs, wake-word scaffold, smarter
+routing, memory staleness/dedup, `/model` live-switch. Declined: Docker sandbox; out of scope:
+cross-platform, RL-training.)*
 
 ## Status — what's live vs needs setup
 
@@ -112,7 +118,9 @@ small local models, a tool-use eval harness, and a plugin/skills marketplace.
 | Voice STT (whisper-small, mlx) | **Live + verified** — on-device, free; transcribes mic → agent acts. Needs `.[voice]`. |
 | Voice menubar push-to-talk | **Live** — `python -m jarvis voice`, click Listen, speak. Needs `.[voice]` + mic/GUI permission. |
 | Animated waveform HUD overlay | Partial — reference mock exists; not yet live-synced to the mic. |
-| Browser tools | Interface ready; needs `.[browser]` + `playwright install`. |
-| Computer-use (click/type) + AX perception | Interface ready; needs `.[vision]` + macOS accessibility permission. |
+| Browser tools | Installed; one-time `playwright install chromium` to go live. |
+| Computer-use (click/type) + AX perception | Installed; grant macOS Accessibility permission to go live. |
+| Telegram chat | **Live** — `python -m jarvis telegram` + `TELEGRAM_BOT_TOKEN`. |
+| Safety: prompt-injection defense + egress allowlist | **Live** — fetched content wrapped/flagged; outbound blocked off-allowlist. |
 | Gmail/Calendar API | Interface ready; needs `.[google]` + OAuth creds. |
 | Vector memory, wake-word, multi-device | Deferred (Spec backlog). |

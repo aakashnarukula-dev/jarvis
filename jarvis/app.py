@@ -85,6 +85,33 @@ def _register_optional(bus: ToolBus) -> None:
         tools += load_mcp_tools()  # [] unless ~/.jarvis/mcp.json + mcp SDK present
     except Exception:
         pass
+    try:
+        from jarvis.tools.vision_tool import SeeTool
+        tools += [SeeTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.speak import SpeakTool
+        tools += [SpeakTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.deeplink import (
+            CalendarDeeplinkTool, FlightsDeeplinkTool, MapsDeeplinkTool,
+        )
+        tools += [FlightsDeeplinkTool(), MapsDeeplinkTool(), CalendarDeeplinkTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.image_gen import ImageGenTool
+        tools += [ImageGenTool()]
+    except Exception:
+        pass
+    try:
+        from jarvis.skillpack import UseSkillTool
+        tools += [UseSkillTool()]
+    except Exception:
+        pass
     for t in tools:
         bus.register(t)
 

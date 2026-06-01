@@ -66,20 +66,53 @@ class Memory:
         return [{"role": r, "content": c} for r, c in reversed(rows)]
 
     def add_fact(self, text: str, kind: str = "fact") -> None:
-        cur = self.db.execute(
-            "INSERT INTO facts (ts, kind, text) VALUES (?, ?, ?)",
-            (time.time(), kind, text),
-        )
-        fact_id = cur.lastrowid
-        self.db.commit()
+        # Staleness/conflict handling: if a near-duplicate fact already exists,
+        # UPDATE it in place instead of piling up stale/contradictory copies.
+        vec = None
         if self.embedder is not None and self.embedder.available():
             vec = self.embedder.embed(text)
-            if vec:
-                self.db.execute(
-                    "INSERT OR REPLACE INTO fact_vectors (fact_id, vec) VALUES (?, ?)",
-                    (fact_id, json.dumps(vec)),
-                )
-                self.db.commit()
+        dup_id = self._find_similar_fact(text, vec)
+        if dup_id is not None:
+            self.db.execute("UPDATE facts SET text = ?, ts = ? WHERE id = ?",
+                            (text, time.time(), dup_id))
+            self.db.commit()
+            fact_id = dup_id
+        else:
+            cur = self.db.execute(
+                "INSERT INTO facts (ts, kind, text) VALUES (?, ?, ?)",
+                (time.time(), kind, text),
+            )
+            fact_id = cur.lastrowid
+            self.db.commit()
+        if vec:
+            self.db.execute(
+                "INSERT OR REPLACE INTO fact_vectors (fact_id, vec) VALUES (?, ?)",
+                (fact_id, json.dumps(vec)),
+            )
+            self.db.commit()
+
+    def _find_similar_fact(self, text: str, vec) -> int | None:
+        row = self.db.execute(
+            "SELECT id FROM facts WHERE lower(text) = lower(?) ORDER BY id DESC LIMIT 1",
+            (text,),
+        ).fetchone()
+        if row:
+            return row[0]
+        if vec:
+            rows = self.db.execute(
+                "SELECT f.id, v.vec FROM facts f JOIN fact_vectors v ON f.id = v.fact_id"
+            ).fetchall()
+            best_id, best = None, 0.0
+            for fid, vec_json in rows:
+                try:
+                    s = cosine(vec, json.loads(vec_json))
+                except (ValueError, TypeError):
+                    continue
+                if s > best:
+                    best, best_id = s, fid
+            if best >= 0.93:
+                return best_id
+        return None
 
     def search(self, query: str, k: int = 5) -> list[str]:
         """Best-matching facts for ``query`` (semantic if available, else keyword)."""

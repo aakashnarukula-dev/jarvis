@@ -5,7 +5,19 @@ import sys
 from jarvis.app import build_agent
 from jarvis.config import Config
 
-BANNER = "Jarvis — type a task. /auto toggles approvals, /exit quits."
+BANNER = "Jarvis — type a task. /auto approvals, /model switch brain, /exit quits."
+
+
+def _handle_model(agent, line: str) -> str:
+    """`/model` shows tiers; `/model <slug>` sets both; `/model strong <slug>` sets one."""
+    parts = line.split()
+    if len(parts) == 1 or parts[1] in ("list", "show"):
+        return f"cheap = {agent.config.cheap_model}\nstrong = {agent.config.strong_model}"
+    if len(parts) >= 3 and parts[1] in ("cheap", "strong"):
+        setattr(agent.config, f"{parts[1]}_model", parts[2])
+        return f"{parts[1]} -> {parts[2]}"
+    agent.config.cheap_model = agent.config.strong_model = parts[1]
+    return f"both tiers -> {parts[1]}"
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -39,6 +51,9 @@ def main(argv: list[str] | None = None) -> None:
         if line == "/auto":
             agent.config.auto_approve = not agent.config.auto_approve
             print(f"auto_approve = {agent.config.auto_approve}")
+            continue
+        if line.startswith("/model"):
+            print(_handle_model(agent, line))
             continue
 
         reply = agent.run(line)

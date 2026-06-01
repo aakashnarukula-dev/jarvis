@@ -163,6 +163,10 @@ class JarvisTUI(App):
         if text in ("/exit", "/quit"):
             self.exit()
             return
+        if text.startswith("/model"):
+            from jarvis.repl import _handle_model
+            self.query_one("#log", RichLog).write(Text(_handle_model(self.agent, text), style=C_DIM))
+            return
         self.query_one("#log", RichLog).write(Text(f"you ❯ {text}", style=f"bold {C_TXT}"))
         self.run_worker(partial(self._run_task, text), thread=True)
 
