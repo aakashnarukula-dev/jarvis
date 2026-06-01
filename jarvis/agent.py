@@ -116,6 +116,23 @@ class Agent:
             except Exception:
                 pass
 
+        if self.reflection is not None:
+            try:
+                past = self.reflection.recall(user_input, k=2)
+                lessons = []
+                for p in past:
+                    tip = p.get("playbook") or p.get("summary") or ""
+                    if p.get("failed"):
+                        tip = f"{tip} (last time, watch: {p['failed']})"
+                    if tip:
+                        lessons.append(tip)
+                if lessons:
+                    msgs.append({"role": "system",
+                                 "content": "Lessons from similar past tasks (apply them):\n- "
+                                            + "\n- ".join(lessons)})
+            except Exception:
+                pass
+
         if self.preferences is not None:
             try:
                 learned = self.preferences.all()
