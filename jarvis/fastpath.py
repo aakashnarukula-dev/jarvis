@@ -19,6 +19,8 @@ class ToolTier(IntEnum):
 _LOCAL_TOOLS = {
     "read_file", "write_file", "edit_file", "list_dir",
     "shell", "run_python", "applescript",
+    # AX-tree screen perception/action is local + fast (preferred over pixels)
+    "read_screen", "click_element", "type_into",
 }
 _API_HINTS = ("gmail", "calendar", "deeplink", "open_url")
 _DOM_HINTS = ("browser", "playwright")

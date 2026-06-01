@@ -112,6 +112,11 @@ def _register_optional(bus: ToolBus) -> None:
         tools += [UseSkillTool()]
     except Exception:
         pass
+    try:
+        from jarvis.tools.screen import ClickElementTool, ReadScreenTool, TypeIntoTool
+        tools += [ReadScreenTool(), ClickElementTool(), TypeIntoTool()]
+    except Exception:
+        pass
     for t in tools:
         bus.register(t)
 

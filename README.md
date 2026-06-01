@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**306 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**312 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -13,9 +13,11 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 
 - **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
   with loop-detection so it never spins.
-- **41 tools** (+ any MCP servers) across the speed/abstraction ladder:
+- **44 tools** (+ any MCP servers) across the speed/abstraction ladder:
   - *self/agent:* `remember` `save_skill` `delegate` (parallel sub-agents) `use_skill`
-  - *perception/media:* `see` (screenshot → vision model) `speak` `generate_image`
+  - *fast screen (AX, local ~40ms):* `read_screen` `click_element` `type_into` — see + act on
+    native UI by label via the Accessibility tree, no screenshots/pixels
+  - *perception/media:* `see` (cloud vision describe — slower fallback) `speak` `generate_image`
   - *deeplinks (Tier-0):* `flights_url` `maps_url` `calendar_event_url`
   - *local:* `read_file` `write_file` `edit_file` `apply_patch` `list_dir` `shell` `run_python`
   - *jobs:* `process_start` `process_list` `process_logs` `process_stop` (background, non-blocking)
@@ -119,7 +121,8 @@ cross-platform, RL-training.)*
 | Voice menubar push-to-talk | **Live** — `python -m jarvis voice`, click Listen, speak. Needs `.[voice]` + mic/GUI permission. |
 | Animated waveform HUD overlay | Partial — reference mock exists; not yet live-synced to the mic. |
 | Browser tools | Installed; one-time `playwright install chromium` to go live. |
-| Computer-use (click/type) + AX perception | Installed; grant macOS Accessibility permission to go live. |
+| Fast AX screen perception + action (`read_screen`/`click_element`/`type_into`) | **Live + verified** — ~40 ms local AX read, 220 clickable elements with coords; clicks by label, no pixels/cloud. |
+| Computer-use pixel fallback (pyautogui) | Installed; for apps with no Accessibility tree. |
 | Telegram chat | **Live** — `python -m jarvis telegram` + `TELEGRAM_BOT_TOKEN`. |
 | Safety: prompt-injection defense + egress allowlist | **Live** — fetched content wrapped/flagged; outbound blocked off-allowlist. |
 | Gmail/Calendar API | Interface ready; needs `.[google]` + OAuth creds. |
