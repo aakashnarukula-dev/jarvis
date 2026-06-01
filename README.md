@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**384 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**408 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -13,7 +13,8 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 
 - **Agent loop** (`jarvis/agent.py`) — reason → tool-call → safety gate → observe,
   with loop-detection so it never spins.
-- **58 tools** (+ any MCP servers) across the speed/abstraction ladder:
+- **60 tools** (+ any MCP servers) across the speed/abstraction ladder:
+  - *WhatsApp (Mac app, local via AX):* `whatsapp_read` `whatsapp_send` (Telugu/Tenglish/emoji)
   - *self/agent:* `remember` `save_skill` `delegate` (parallel sub-agents) `use_skill`
   - *fast screen (AX, local ~40ms):* `read_screen` `click_element` `type_into` — see + act on
     native UI by label via the Accessibility tree, no screenshots/pixels
@@ -45,7 +46,8 @@ have working interfaces and need a dep, key, or GUI to actually fire (see
 - **Voice** (`voice/`) — macOS `say` TTS, pluggable Whisper STT, HUD state machine
   driving the bars widget (`docs/mockups/voice-hud-mock.html`), menubar daemon.
 - **Perception** (`perception.py`) — AX-tree-first (fast), screenshot/OCR fallback.
-- **Dashboard** (`dashboard.py`) — local web cockpit: live audit timeline + status.
+- **Dashboard** (`dashboard.py`) — local web cockpit: live audit timeline + status + cost,
+  and a **Contacts manager** (`/contacts`) to pick WhatsApp friends from Google Contacts.
 
 ## Setup
 
@@ -81,7 +83,7 @@ pip install -e ".[google]"     # Gmail/Calendar API  (creds -> ~/.jarvis/google_
 python -m jarvis              # coder TUI (default) — multi-pane, live tool traces + diffs
 python -m jarvis repl         # plain text REPL
 python -m jarvis repl --auto --learn   # REPL: auto-approve + reflect into playbooks
-python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit: live audit + cost meter)
+python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit + /contacts WhatsApp friend picker)
 python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedule.json)
 python -m jarvis telegram     # text Jarvis from your phone (set TELEGRAM_BOT_TOKEN)
 python -m jarvis whatsapp      # WhatsApp Web: reply to allowlisted friends (scan QR once)
@@ -94,7 +96,7 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 ## Test
 
 ```bash
-pytest          # 237 tests
+pytest          # 408 tests
 ```
 
 ## Vs OpenClaw / Hermes

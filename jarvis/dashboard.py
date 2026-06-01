@@ -77,6 +77,8 @@ _PAGE = """<!doctype html>
     font-size: 11px;
   }
   .empty { color: var(--muted); padding: 22px 12px; }
+  header a { color: var(--accent); text-decoration: none; }
+  header a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -86,6 +88,7 @@ _PAGE = """<!doctype html>
   <span class="stat">strong <b id="strong">-</b></span>
   <span class="stat">auto-approve <b id="auto">-</b></span>
   <span class="stat">workspace <b id="workspace">-</b></span>
+  <a href="/contacts">Contacts</a>
 </header>
 <main>
   <table>
@@ -139,6 +142,185 @@ setInterval(refresh, 2000);
 </html>"""
 
 
+_CONTACTS_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Contacts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e14;
+    --panel: #111722;
+    --border: #1d2735;
+    --fg: #c5d1e0;
+    --muted: #5b6b80;
+    --accent: #22d3ee;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+  }
+  header {
+    padding: 16px 22px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 18px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 16px;
+    letter-spacing: 2px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  main { padding: 22px; display: grid; gap: 28px; max-width: 760px; }
+  h2 {
+    font-size: 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 12px;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  th, td {
+    text-align: left;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  th {
+    color: var(--accent);
+    text-transform: uppercase;
+    font-size: 11px;
+    letter-spacing: 1px;
+  }
+  tr:hover td { background: var(--panel); }
+  input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: 13px;
+    padding: 7px 10px;
+    border-radius: 4px;
+  }
+  button {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  form { display: flex; gap: 10px; flex-wrap: wrap; }
+  .empty { color: var(--muted); padding: 14px 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jarvis Contacts</h1>
+  <a href="/">&larr; Dashboard</a>
+</header>
+<main>
+  <section>
+    <h2>WhatsApp Allowlist</h2>
+    <table>
+      <thead><tr><th>Name</th><th>Phone</th><th></th></tr></thead>
+      <tbody id="allow"><tr><td colspan="3" class="empty">loading...</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Add Contact</h2>
+    <form id="addForm">
+      <input id="addName" placeholder="name" required>
+      <input id="addPhone" placeholder="phone (optional)">
+      <button type="submit">Add</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Import from Google Contacts</h2>
+    <table>
+      <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th></th></tr></thead>
+      <tbody id="google"><tr><td colspan="4" class="empty">loading...</td></tr></tbody>
+    </table>
+  </section>
+</main>
+<script>
+function esc(v) {
+  return String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function renderAllow(allow) {
+  const body = document.getElementById("allow");
+  if (!allow.length) {
+    body.innerHTML = '<tr><td colspan="3" class="empty">no contacts allowed yet</td></tr>';
+    return;
+  }
+  body.innerHTML = allow.map(c =>
+    "<tr><td>" + esc(c.name) + "</td><td>" + esc(c.phone || "") + "</td>"
+    + '<td><button data-name="' + esc(c.name) + '">Remove</button></td></tr>'
+  ).join("");
+  body.querySelectorAll("button").forEach(b =>
+    b.onclick = () => post("/api/contacts/remove", {name: b.dataset.name}));
+}
+function renderGoogle(google) {
+  const body = document.getElementById("google");
+  if (!google.length) {
+    body.innerHTML = '<tr><td colspan="4" class="empty">Google contacts not configured</td></tr>';
+    return;
+  }
+  body.innerHTML = google.map(c =>
+    "<tr><td>" + esc(c.name) + "</td><td>" + esc(c.phone || "") + "</td>"
+    + "<td>" + esc(c.email || "") + "</td>"
+    + '<td><button data-name="' + esc(c.name) + '" data-phone="' + esc(c.phone || "") + '">Add</button></td></tr>'
+  ).join("");
+  body.querySelectorAll("button").forEach(b =>
+    b.onclick = () => post("/api/contacts/add", {name: b.dataset.name, phone: b.dataset.phone || null}));
+}
+async function load() {
+  const data = await fetch("/api/contacts").then(r => r.json());
+  renderAllow(data.allow || []);
+  renderGoogle(data.google || []);
+}
+async function post(url, payload) {
+  const data = await fetch(url, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload),
+  }).then(r => r.json());
+  if (data.allow) renderAllow(data.allow);
+}
+document.getElementById("addForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = document.getElementById("addName").value.trim();
+  const phone = document.getElementById("addPhone").value.trim();
+  if (!name) return;
+  await post("/api/contacts/add", {name: name, phone: phone || null});
+  e.target.reset();
+});
+load();
+</script>
+</body>
+</html>"""
+
+
 def _read_audit(config: Config) -> list[dict]:
     """Parse the JSONL audit log into records, newest first; [] if missing."""
     path = config.audit_log
@@ -187,6 +369,36 @@ def create_app(config: Config) -> "FastAPI":
         body = meter.total()
         body["note"] = "live totals from the router meter"
         return body
+
+    @app.get("/contacts", response_class=HTMLResponse)
+    def contacts_page() -> str:
+        return _CONTACTS_PAGE
+
+    @app.get("/api/contacts")
+    def contacts_list() -> dict:
+        from jarvis.contacts import ContactStore, google_contacts
+
+        try:
+            google = google_contacts()
+        except Exception:
+            google = []
+        return {"allow": ContactStore().allowed(), "google": google}
+
+    @app.post("/api/contacts/add")
+    def contacts_add(body: dict) -> dict:
+        from jarvis.contacts import ContactStore
+
+        store = ContactStore()
+        store.add(body["name"], body.get("phone"))
+        return {"ok": True, "allow": store.allowed()}
+
+    @app.post("/api/contacts/remove")
+    def contacts_remove(body: dict) -> dict:
+        from jarvis.contacts import ContactStore
+
+        store = ContactStore()
+        store.remove(body["name"])
+        return {"ok": True, "allow": store.allowed()}
 
     return app
 

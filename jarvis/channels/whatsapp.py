@@ -41,6 +41,13 @@ class WhatsAppChannel(Channel):
             self.allowed_contacts = _parse_contacts(
                 os.environ.get("WHATSAPP_ALLOWED_CONTACTS")
             )
+            if not self.allowed_contacts:
+                # fall back to the dashboard-managed contact list
+                try:
+                    from jarvis.contacts import ContactStore
+                    self.allowed_contacts = {c["name"] for c in ContactStore().allowed()}
+                except Exception:
+                    pass
         else:
             self.allowed_contacts = set(allowed_contacts)
         if auto_send is None:

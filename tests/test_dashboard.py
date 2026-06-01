@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import sys
+import types
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -71,3 +74,87 @@ def test_index_serves_html_page(tmp_path):
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
     assert "Jarvis Glass Cockpit" in resp.text
+
+
+# --- contacts -------------------------------------------------------------
+
+_STORE: list[dict] = []
+
+
+class _FakeStore:
+    def __init__(self, path=None):
+        pass
+
+    def allowed(self):
+        return list(_STORE)
+
+    def add(self, name, phone=None):
+        if not any(c["name"] == name for c in _STORE):
+            _STORE.append({"name": name, "phone": phone})
+
+    def remove(self, name):
+        _STORE[:] = [c for c in _STORE if c["name"] != name]
+
+    def is_allowed(self, name):
+        return any(c["name"] == name for c in _STORE)
+
+
+def _fake_google(query=None, limit=200):
+    return [{"name": "Ada", "phone": "+1999", "email": "ada@x.com"}]
+
+
+@pytest.fixture
+def contacts_env(tmp_path, monkeypatch):
+    _STORE.clear()
+    module = types.ModuleType("jarvis.contacts")
+    module.ContactStore = _FakeStore
+    module.google_contacts = _fake_google
+    monkeypatch.setitem(sys.modules, "jarvis.contacts", module)
+    return _client(tmp_path)
+
+
+def test_contacts_page_serves_html(contacts_env):
+    resp = contacts_env.get("/contacts")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+    assert "Contacts" in resp.text
+    assert "WhatsApp" in resp.text
+
+
+def test_api_contacts_returns_allow_and_google(contacts_env):
+    resp = contacts_env.get("/api/contacts")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["allow"] == []
+    assert body["google"] == [{"name": "Ada", "phone": "+1999", "email": "ada@x.com"}]
+
+
+def test_api_contacts_add_then_remove(contacts_env):
+    add = contacts_env.post("/api/contacts/add", json={"name": "Bob", "phone": "+1222"})
+    assert add.status_code == 200
+    assert add.json()["ok"] is True
+    assert {"name": "Bob", "phone": "+1222"} in add.json()["allow"]
+
+    listed = contacts_env.get("/api/contacts").json()
+    assert any(c["name"] == "Bob" for c in listed["allow"])
+
+    rm = contacts_env.post("/api/contacts/remove", json={"name": "Bob"})
+    assert rm.status_code == 200
+    assert rm.json()["ok"] is True
+    assert all(c["name"] != "Bob" for c in rm.json()["allow"])
+
+
+def test_api_contacts_google_failure_is_swallowed(tmp_path, monkeypatch):
+    _STORE.clear()
+    module = types.ModuleType("jarvis.contacts")
+    module.ContactStore = _FakeStore
+
+    def _boom(query=None, limit=200):
+        raise RuntimeError("google down")
+
+    module.google_contacts = _boom
+    monkeypatch.setitem(sys.modules, "jarvis.contacts", module)
+
+    resp = _client(tmp_path).get("/api/contacts")
+    assert resp.status_code == 200
+    assert resp.json()["google"] == []
