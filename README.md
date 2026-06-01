@@ -90,7 +90,7 @@ python -m jarvis dashboard    # http://127.0.0.1:8787 (cockpit + /contacts Whats
 python -m jarvis schedule     # run scheduled jobs unattended (~/.jarvis/schedule.json)
 python -m jarvis telegram     # text Jarvis from your phone (set TELEGRAM_BOT_TOKEN)
 python -m jarvis whatsapp      # WhatsApp Web: reply to allowlisted friends (scan QR once)
-python -m jarvis voice        # menubar push-to-talk: click Listen -> speak -> it acts + replies
+python -m jarvis voice        # "Hey Jarvis" wake-word + menubar push-to-talk -> speak -> it acts
 python -m jarvis secret set ANTHROPIC_API_KEY   # store a credential in the macOS Keychain (hidden input)
 python -m jarvis secret list                    # list credential NAMES (never values)
 ```
@@ -138,6 +138,7 @@ cross-platform, RL-training.)*
 | Voice TTS (`say`) | **Live** on a Mac. |
 | Voice STT (whisper-small, mlx) | **Live + verified** — on-device, free; transcribes mic → agent acts. Needs `.[voice]`. |
 | Voice menubar push-to-talk | **Live** — `python -m jarvis voice`, click Listen, speak. Needs `.[voice]` + mic/GUI permission. |
+| "Hey Jarvis" wake-word | **Live** — openWakeWord `hey_jarvis` model; say it hands-free to trigger listening. Needs `.[voice]` + mic. |
 | Animated waveform HUD overlay | Partial — reference mock exists; not yet live-synced to the mic. |
 | Browser tools | Installed; one-time `playwright install chromium` to go live. |
 | Fast AX screen perception + action (`read_screen`/`click_element`/`type_into`) | **Live + verified** — ~40 ms local AX read, 220 clickable elements with coords; clicks by label, no pixels/cloud. |
@@ -148,4 +149,4 @@ cross-platform, RL-training.)*
 | Mac control / Chrome / Apple Notes / PDF tools | **Live** (Claude-desktop parity) — `applescript`, `chrome_*`, `notes_*`, `pdf_*`. |
 | Safety: prompt-injection defense + egress allowlist | **Live** — fetched content wrapped/flagged; outbound blocked off-allowlist. |
 | Gmail/Calendar API | Interface ready; needs `.[google]` + OAuth creds. |
-| Vector memory, wake-word, multi-device | Deferred (Spec backlog). |
+| Multi-device, Slack/Discord/Signal channels, grammar-constrained decoding | Deferred (Spec backlog). |

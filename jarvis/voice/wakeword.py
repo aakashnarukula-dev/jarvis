@@ -1,27 +1,30 @@
 from __future__ import annotations
 
 import importlib.util
+import time
 
 from jarvis.voice import mic
 
 # openwakeword consumes 16-bit PCM frames; 1280 samples = 80 ms at 16 kHz.
 _FRAME = 1280
+_MODEL = "hey_jarvis"  # openWakeWord ships a pretrained "Hey Jarvis" model
 _HINT = "install openwakeword for wake-word; or use push-to-talk"
 
 
 class WakeWord:
-    """Wake-word listener ("Hey Jarvis") via openwakeword, with graceful
-    degradation when the optional dependency is absent.
+    """"Hey Jarvis" wake-word listener via openWakeWord, fully local.
 
-    ``listen`` opens a mic stream and invokes ``on_wake`` each time the phrase
-    is detected above ``threshold``. The openwakeword/mic parts are only
-    touched at call time so importing this module stays cheap and dependency
-    free.
+    ``listen`` runs a mic loop; on each detection it RELEASES the mic, calls
+    ``on_wake`` (which records the actual command on its own stream), debounces,
+    then resumes — so only one mic stream is open at a time. Optional deps are
+    touched only at call time so importing this module stays cheap.
     """
 
-    def __init__(self, phrase: str = "hey jarvis", model=None) -> None:
-        self.phrase = phrase
-        self.model = model
+    def __init__(self, model_name: str = _MODEL, threshold: float = 0.5) -> None:
+        self.model_name = model_name
+        self.threshold = threshold
+        self.model = None
+        self._stop = False
 
     def available(self) -> bool:
         return importlib.util.find_spec("openwakeword") is not None
@@ -29,24 +32,46 @@ class WakeWord:
     def _is_wake(self, score: float, threshold: float = 0.5) -> bool:
         return score >= threshold
 
-    def listen(self, on_wake, threshold: float = 0.5) -> None:
+    def stop(self) -> None:
+        self._stop = True
+
+    def listen(self, on_wake, threshold: float | None = None) -> None:
+        threshold = self.threshold if threshold is None else threshold
         try:
+            import openwakeword
             from openwakeword.model import Model
         except ImportError as exc:
             raise RuntimeError(_HINT) from exc
         if not mic.available():
-            raise RuntimeError(
-                "install sounddevice for mic capture:  pip install sounddevice"
-            )
+            raise RuntimeError("install sounddevice for mic capture:  pip install sounddevice")
         import numpy as np
         import sounddevice as sd
 
-        model = self.model or Model(wakeword_models=[self.phrase])
-        with sd.InputStream(samplerate=mic.SAMPLE_RATE, channels=1,
-                            dtype="int16", blocksize=_FRAME) as stream:
-            while True:
-                data, _ = stream.read(_FRAME)
-                frame = np.asarray(data[:, 0], dtype=np.int16)
-                scores = model.predict(frame)
-                if any(self._is_wake(s, threshold) for s in scores.values()):
-                    on_wake()
+        try:
+            openwakeword.utils.download_models()  # idempotent; ensures the model is present
+        except Exception:
+            pass
+        model = self.model or Model(wakeword_models=[self.model_name])
+
+        self._stop = False
+        while not self._stop:
+            detected = False
+            with sd.InputStream(samplerate=mic.SAMPLE_RATE, channels=1,
+                                dtype="int16", blocksize=_FRAME) as stream:
+                while not self._stop:
+                    data, _ = stream.read(_FRAME)
+                    frame = np.asarray(data[:, 0], dtype=np.int16)
+                    scores = model.predict(frame)
+                    if any(self._is_wake(s, threshold) for s in scores.values()):
+                        detected = True
+                        break
+            if detected and not self._stop:
+                try:
+                    on_wake()  # mic is free now -> records the spoken command
+                except Exception:
+                    pass
+                time.sleep(0.6)  # debounce so one "Hey Jarvis" fires once
+                try:
+                    model.reset()
+                except Exception:
+                    pass

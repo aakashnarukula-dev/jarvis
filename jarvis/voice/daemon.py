@@ -85,5 +85,21 @@ class VoiceDaemon:
                 threading.Thread(target=self._run_listen, daemon=True).start()
 
         app = _JarvisBar()
+
+        # background "Hey Jarvis" wake-word listener (hands-free), if installed
+        try:
+            from jarvis.voice.wakeword import WakeWord
+            wake = WakeWord()
+            if wake.available():
+                def _wake_loop():
+                    try:
+                        wake.listen(lambda: daemon.listen())
+                    except Exception:
+                        pass
+                threading.Thread(target=_wake_loop, daemon=True).start()
+                app.title = "🟢 Jarvis ·hey"
+        except Exception:
+            pass
+
         app.run()
         return app
