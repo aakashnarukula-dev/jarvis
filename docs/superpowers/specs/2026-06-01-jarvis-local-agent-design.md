@@ -33,7 +33,7 @@ An always-on macOS menubar daemon you control by voice or text. It reasons, pick
 |---|---|
 | Brain | Hybrid routed via LiteLLM — local Ollama for private/simple, cloud for hard reasoning. Cheapest capable model; escalate only when needed. |
 | Scope | "Everything" via a pluggable **tool bus**, sorted by reliability tier. |
-| Autonomy | Tiered + **learns approvals** (graduated autonomy). |
+| Autonomy | Tiered + **learns approvals** for reversible/style decisions (graduated). **Spend / deploy / publish always ask** — permanent gate, never auto-graduates. Build + test locally is fully autonomous. |
 | Voice | Two-way **fully local** — Whisper.cpp STT + local TTS. Push-to-talk first; wake-word later. |
 | Parallelism | Orchestrator + isolated workers (hub-and-spoke), summaries-only returns, scope-fenced. |
 | Foundation | Thin custom core we own + best-of-breed libraries. Python, Apple Silicon. |
@@ -49,6 +49,8 @@ Whisper.cpp STT + local TTS (macOS `say` or Piper for nicer voice). Push-to-talk
 ### #3 Agent core (the loop)
 The brain we own: `reason → plan → pick tool → act → observe → repeat`. Owns system prompt and tool-calling protocol. Supports **Plan Mode**: present the plan for approval before acting.
 **Speed defaults:** plan-then-execute (one plan, batch actions) rather than step-by-step ReAct — planning calls are 75–94% of agent latency. Stable cached prompt prefix (system + tool defs) for prompt-cache hits. Speculative pre-run of *read-only* next actions; never speculate irreversible ones. Reflection fallback only when the plan hits a surprise.
+
+**Autonomous build workflow (e.g. "make me a screenshot app"):** the loop runs the full cycle end-to-end — brainstorm (or skip questions it can answer from learned preferences #7) → plan → scaffold → write code (TDD) → run/test → verify working → present. Parallel workers (#8) split independent build work. Build/test is fully autonomous; deploy + spend pause for confirmation (#6). Over time, repeated build types become cached macros/skills (#7) so similar apps scaffold near-instantly.
 
 ### #4 Model router (LiteLLM)
 One interface to *any* model — local Ollama + cloud Claude/GPT. Routing policy:
@@ -66,7 +68,8 @@ The "does everything" engine. Each tool = `{name, description-for-LLM, input sch
 
 ### #6 Safety layer (hardened)
 Every tool call passes a policy gate.
-- **Risk tiers:** read-only/reversible → auto; irreversible/outward (send, delete, push, pay, post) → **ask**. Learns user's always-approve patterns and stops asking those specific cases (graduated autonomy).
+- **Risk tiers:** read-only/reversible → auto. Irreversible/outward (send, delete, push, post) → **ask**; the agent learns the user's always-approve patterns and stops asking those specific cases (graduated autonomy).
+- **Permanent-gate tier (never graduates):** spending money, deploying, publishing, and paid-API/cloud-compute calls require a one-tap confirmation **every time**, regardless of learning (user's explicit choice). Building and testing locally stay fully autonomous — only the money/public step pauses.
 - **Prompt-injection defense (top real-world risk):** content the agent *reads* (web pages, emails, files) is treated as **untrusted data, never instructions**. Injection classifier + structured-output extraction. Assume residual risk → defense-in-depth, not one fix.
 - **Egress control:** default-deny network. Only the LLM API endpoint + an explicit allowlist may leave the Mac — this is what *operationally enforces* the local-first promise. Block secrets-in-URLs; recipient allowlist for sends.
 - **Deterministic pre-filters:** hard-block catastrophic patterns (`rm -rf`, `DROP TABLE`, fork bombs) *before* the LLM, not after.
@@ -79,6 +82,7 @@ Every tool call passes a policy gate.
 All local, private embeddings.
 - **Working memory:** current conversation, tool outputs, active goals.
 - **Long-term:** local vector store (semantic) + hybrid retrieval (semantic + keyword + rerank). Facts + preferences.
+- **Preferences + self-decision (the "decides itself over time" engine):** a learned-preferences store (style, stack, conventions, defaults — e.g. "vanilla JS, mobile-first, no comments unless non-obvious, ships to Firebase") plus a **confidence gate**. When retrieved preferences answer a pending design/clarifying question with high confidence, the agent **decides silently**; when confidence is low or the question is novel, it **asks**, then stores the answer so it won't ask again. Questions shrink toward zero as it learns the user. Spend/deploy/publish are exempt — those always ask (#6).
 - **Procedural / skill library:** learned skills stored as **tested code** (not just text), self-verified with unit tests before registration; reused on similar tasks. "Teach Mode" = demonstrate once → new skill. Skills also serve as **cached macros/trajectories** — a known task (e.g. "book flight") replays its routine and skips re-planning entirely (the dominant latency cost). Cached macros are invalidated when the target UI/API changes.
 - **Reflection loop:** after each task, record what worked/failed and the user's correction → distill a playbook. **Reflection is always paired with verification** — self-correction only helps when the result is externally checked.
 - **Staleness/conflict handling (the known-hard part):** on write, semantic-compare to existing memory and decide add/update/delete/no-op; timestamp facts; forgetting/decay for stale low-value items; dedup; strip secrets (memory-poisoning defense).
