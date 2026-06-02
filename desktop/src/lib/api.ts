@@ -32,7 +32,13 @@ import type {
   VoiceState,
 } from "./types";
 
-const BASE = "/api";
+// Dev (vite) proxies /api -> 127.0.0.1:8765. The PACKAGED app has no proxy and
+// is served from tauri://localhost, so it must hit the backend directly. The
+// backend's CORS allows the tauri://localhost origin.
+const BASE =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
+    ? "http://127.0.0.1:8765/api"
+    : "/api";
 
 class ApiError extends Error {
   status: number;
