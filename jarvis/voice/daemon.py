@@ -49,10 +49,10 @@ class VoiceDaemon:
             self.tts.stop()
         except Exception:
             pass
-        # audible "I'm listening" cue so you know the wake word registered
+        # futuristic "I'm listening" cue so you know it woke / registered you
         try:
-            import subprocess
-            subprocess.Popen(["afplay", "/System/Library/Sounds/Tink.aiff"])
+            from jarvis.voice import sounds
+            sounds.play_wake()
         except Exception:
             pass
         self.hud.set_state(HUDState.LISTENING)

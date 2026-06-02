@@ -214,6 +214,11 @@ class VadListener:
                                 except Exception:
                                     pass
                             print(f"[vad] speech onset rms={rms:.3f}", flush=True)
+                            try:
+                                from jarvis.voice import sounds
+                                sounds.play_wake()  # futuristic wake cue
+                            except Exception:
+                                pass
                             # We hold mic_lock here; capture the utterance on this
                             # same stream so we don't drop the leading syllable to
                             # a stream re-open, then hand it off.
