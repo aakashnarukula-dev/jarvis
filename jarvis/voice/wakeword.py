@@ -71,9 +71,18 @@ class WakeWord:
                                         dtype="int16", blocksize=frame_src,
                                         device=device) as stream:
                         backoff = 1.0  # mic opened cleanly -> reset
+                        _fc, _mlvl = 0, 0.0
                         while not self._stop and not mic.mic_preempt.is_set():
                             data, _ = stream.read(frame_src)
                             native = np.asarray(data[:, 0], dtype=np.int16)
+                            # log the mic level every ~2s: ~0.000 => macOS is
+                            # feeding silence (no effective mic permission).
+                            _mlvl = max(_mlvl, float(
+                                np.sqrt(np.mean((native.astype(np.float32) / 32768.0) ** 2))))
+                            _fc += 1
+                            if _fc % 25 == 0:
+                                print(f"[wake] mic level={_mlvl:.3f}", flush=True)
+                                _mlvl = 0.0
                             if src != mic.SAMPLE_RATE:
                                 frame = mic.resample_to_16k(
                                     native.astype(np.float32), src).astype(np.int16)

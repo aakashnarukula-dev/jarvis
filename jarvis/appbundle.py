@@ -26,23 +26,15 @@ _INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleName</key><string>Jarvis Voice</string>
   <key>CFBundleDisplayName</key><string>Jarvis Voice</string>
   <key>CFBundleIdentifier</key><string>com.jarvis.app</string>
-  <key>CFBundleExecutable</key><string>JarvisLauncher</string>
+  <key>CFBundleExecutable</key><string>Jarvis</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1.0</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSUIElement</key><true/>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
-  <key>NSMicrophoneUsageDescription</key><string>Jarvis listens for "Hey Jarvis" and your spoken commands.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Jarvis Voice listens for "Hey Jarvis" and your spoken commands.</string>
 </dict></plist>
-"""
-
-# CFBundleExecutable: double-clicking the app starts/restarts the managed voice
-# agent (single instance via its LaunchAgent) — it does NOT spawn a duplicate
-# mic owner. The LaunchAgent itself still runs Contents/MacOS/Jarvis directly.
-_LAUNCHER = """#!/bin/zsh
-launchctl kickstart -k "gui/$(id -u)/com.jarvis.voice" 2>/dev/null \\
-  || launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.jarvis.voice.plist" 2>/dev/null
 """
 
 
@@ -98,41 +90,20 @@ def build_app(command: str = "voice", dest: Path | None = None) -> Path:
     resources.mkdir(parents=True, exist_ok=True)
     (app / "Contents" / "Info.plist").write_text(_INFO_PLIST)
 
-    # The interpreter (LaunchAgent target). PRESERVE an existing copy so its
-    # code-sign hash — and the user's Microphone grant — survive a re-run.
+    # The interpreter IS the bundle's main executable (CFBundleExecutable=Jarvis)
+    # and the LaunchAgent runs it directly — that's what makes macOS attribute
+    # the Microphone permission to the bundle ("Jarvis Voice"), not "python3.13".
+    (macos / "JarvisLauncher").unlink(missing_ok=True)  # drop stale launcher
     exe = executable_path(app)  # Contents/MacOS/Jarvis
-    fresh = not exe.exists()
-    if fresh:
-        shutil.copy2(_gui_python(), exe)
-        exe.chmod(exe.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+    shutil.copy2(_gui_python(), exe)
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
-    # The launcher (CFBundleExecutable) — double-click starts the voice agent.
-    launcher = macos / "JarvisLauncher"
-    launcher.write_text(_LAUNCHER)
-    launcher.chmod(0o755)
-
-    # Icon (waveform + mic).
     icon = _REPO / "jarvis" / "assets" / "voice_icon.icns"
     if icon.exists():
         shutil.copy2(icon, resources / "icon.icns")
 
-    if fresh:
-        codesign(app)  # sign the new binary + bundle -> TCC shows "Jarvis Voice"
-    else:
-        _reseal(app)   # re-seal the bundle WITHOUT re-signing the interpreter
+    codesign(app)  # force-sign binary + bundle as com.jarvis.app -> "Jarvis Voice"
     return app
-
-
-def _reseal(app: Path) -> None:
-    """Re-sign only the bundle wrapper (Info.plist changed) without --force on the
-    nested interpreter, so its hash — and the mic grant keyed on it — is kept."""
-    try:
-        subprocess.run(
-            ["codesign", "--force", "--sign", "-", "--identifier", _BUNDLE_ID,
-             "--timestamp=none", str(app)],
-            check=True, capture_output=True)
-    except Exception:
-        pass
 
 
 def remove_app(dest: Path | None = None) -> None:
