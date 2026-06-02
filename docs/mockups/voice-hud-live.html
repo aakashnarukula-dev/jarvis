@@ -113,6 +113,11 @@ async function poll(){
   catch(_){/* file:// fetch may be blocked; rely on window.jarvisState */}
 }
 
+// click the pill to start listening (push-to-talk); wake-word also triggers it
+widget.style.cursor='pointer';
+widget.title='Click or say "Hey Jarvis"';
+widget.addEventListener('click', ()=>{ try{ window.pywebview.api.toggle(); }catch(_){} });
+
 fit(wave);
 setInterval(poll, 50);   // ~20x/sec
 render();
