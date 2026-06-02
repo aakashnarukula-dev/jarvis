@@ -1,0 +1,127 @@
+"""Native Cocoa floating waveform pill — drawn directly with pyobjc so it's
+truly transparent (no WKWebView layer fighting). A borderless, always-on-top,
+click-through-to-talk pill whose bars react to the mic (listening), pulse
+(thinking) and animate amber (speaking). Falls back handled by the caller.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+
+W, H = 150, 46
+PILL_W, PILL_H = 138, 34
+_COL = {
+    "idle": (0.27, 0.91, 1.0), "listening": (0.27, 0.91, 1.0),
+    "thinking": (0.61, 0.55, 1.0), "speaking": (1.0, 0.82, 0.48),
+}
+_REST = [4, 9, 14, 9, 14, 9, 4]
+
+
+def run(daemon) -> None:
+    import objc
+    from AppKit import (
+        NSApplication, NSApplicationActivationPolicyAccessory, NSBackingStoreBuffered,
+        NSBezierPath, NSColor, NSScreen, NSStatusWindowLevel, NSTimer, NSView, NSWindow,
+        NSWindowCollectionBehaviorCanJoinAllSpaces, NSWindowCollectionBehaviorStationary,
+        NSWindowStyleMaskBorderless,
+    )
+    from Foundation import NSMakeRect
+
+    def rgba(c, a):
+        return NSColor.colorWithCalibratedRed_green_blue_alpha_(c[0], c[1], c[2], a)
+
+    class PillView(NSView):
+        def initWithFrame_(self, frame):
+            self = objc.super(PillView, self).initWithFrame_(frame)
+            if self is not None:
+                self._t = 0.0
+            return self
+
+        def isOpaque(self):
+            return False
+
+        def tick_(self, _timer):
+            self._t += 0.05
+            self.setNeedsDisplay_(True)
+
+        def mouseDown_(self, _event):
+            threading.Thread(target=daemon.listen, daemon=True).start()
+
+        def drawRect_(self, _rect):
+            snap = daemon.hud.snapshot()
+            state = snap.get("state", "idle")
+            amp = float(snap.get("amplitude", 0) or 0.0)
+            if state == "speaking":
+                amp = 0.4 + 0.4 * abs(math.sin(self._t * 8))
+            elif state == "thinking":
+                amp = 0.25 + 0.15 * math.sin(self._t * 4)
+            col = _COL.get(state, _COL["idle"])
+            active = state != "idle"
+
+            b = self.bounds()
+            px = (b.size.width - PILL_W) / 2.0
+            py = (b.size.height - PILL_H) / 2.0
+            pill = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                NSMakeRect(px, py, PILL_W, PILL_H), PILL_H / 2.0, PILL_H / 2.0)
+            rgba((0.05, 0.07, 0.11), 0.72).set()
+            pill.fill()
+            border = rgba(col, 0.55) if active else rgba((1, 1, 1), 0.10)
+            border.set()
+            pill.setLineWidth_(1.0)
+            pill.stroke()
+
+            ocx, ocy = px + 9 + 8, py + PILL_H / 2.0
+            orb = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(ocx - 8, ocy - 8, 16, 16))
+            rgba((0.11, 0.22, 0.31), 1.0).set()
+            orb.fill()
+            if active:
+                inner = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(ocx - 4, ocy - 4, 8, 8))
+                rgba(col, 0.95).set()
+                inner.fill()
+
+            n = 7
+            bx0 = px + 26
+            bw = PILL_W - 26 - 12
+            gap = bw / n
+            rgba(col, 0.95).set()
+            for i in range(n):
+                rest = _REST[i] / 14.0
+                live = abs(math.sin(self._t * 7 + i * 0.9))
+                h = max(1.5, (PILL_H / 2.0 - 4) * (rest * 0.45 + (0.55 + 0.9 * rest) * live * amp))
+                x = bx0 + i * gap + gap * 0.5 - 1
+                NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                    NSMakeRect(x, ocy - h, 2, h * 2), 1, 1).fill()
+
+    app = NSApplication.sharedApplication()
+    app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
+    scr = NSScreen.mainScreen().frame()
+    x = (scr.size.width - W) / 2.0
+    y = scr.size.height - 120  # near the top
+    win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+        NSMakeRect(x, y, W, H), NSWindowStyleMaskBorderless, NSBackingStoreBuffered, False)
+    win.setOpaque_(False)
+    win.setBackgroundColor_(NSColor.clearColor())
+    win.setHasShadow_(False)
+    win.setLevel_(NSStatusWindowLevel)
+    win.setMovableByWindowBackground_(True)
+    win.setCollectionBehavior_(
+        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary)
+    view = PillView.alloc().initWithFrame_(NSMakeRect(0, 0, W, H))
+    win.setContentView_(view)
+    win.makeKeyAndOrderFront_(None)
+
+    NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+        0.05, view, "tick:", None, True)
+
+    def wake():
+        try:
+            from jarvis.voice.wakeword import WakeWord
+            w = WakeWord()
+            if w.available():
+                w.listen(lambda: daemon.listen())
+        except Exception:
+            pass
+
+    threading.Thread(target=wake, daemon=True).start()
+    app.run()

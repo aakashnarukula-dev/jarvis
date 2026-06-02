@@ -54,18 +54,27 @@ class WakeWord:
         model = self.model or Model(wakeword_models=[self.model_name])
 
         self._stop = False
+        backoff = 1.0
         while not self._stop:
             detected = False
-            with sd.InputStream(samplerate=mic.SAMPLE_RATE, channels=1,
-                                dtype="int16", blocksize=_FRAME,
-                                device=mic.input_device()) as stream:
-                while not self._stop:
-                    data, _ = stream.read(_FRAME)
-                    frame = np.asarray(data[:, 0], dtype=np.int16)
-                    scores = model.predict(frame)
-                    if any(self._is_wake(s, threshold) for s in scores.values()):
-                        detected = True
-                        break
+            try:
+                with sd.InputStream(samplerate=mic.SAMPLE_RATE, channels=1,
+                                    dtype="int16", blocksize=_FRAME,
+                                    device=mic.input_device()) as stream:
+                    backoff = 1.0  # mic opened cleanly -> reset
+                    while not self._stop:
+                        data, _ = stream.read(_FRAME)
+                        frame = np.asarray(data[:, 0], dtype=np.int16)
+                        scores = model.predict(frame)
+                        if any(self._is_wake(s, threshold) for s in scores.values()):
+                            detected = True
+                            break
+            except Exception:
+                # mic blocked (no permission) / device gone: back off instead of
+                # spinning a flood of CoreAudio -50 errors, then retry.
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 30.0)
+                continue
             if detected and not self._stop:
                 try:
                     on_wake()  # mic is free now -> records the spoken command

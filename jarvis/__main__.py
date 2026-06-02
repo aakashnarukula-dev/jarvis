@@ -130,21 +130,27 @@ def main() -> None:
     elif cmd == "voice":
         from jarvis.app import build_agent
         from jarvis.voice.daemon import VoiceDaemon
-        from jarvis.voice.widget import VoiceWidget
         daemon = VoiceDaemon(build_agent())
-        widget = VoiceWidget(daemon)
+        # native Cocoa pill first (truly transparent); webview, then menubar fallbacks
         try:
-            if widget.available():
-                widget.run()  # floating animated waveform pill (+ "Hey Jarvis")
-            else:
-                daemon.menubar()
+            from jarvis.voice.native_widget import run as run_native
+            run_native(daemon)
         except Exception as e:
-            print(f"voice UI error: {e}")
-            print("install the voice extra:  pip install -e \".[voice]\"")
+            print(f"native widget failed ({e}); trying webview")
             try:
-                daemon.menubar()
-            except Exception:
-                pass
+                from jarvis.voice.widget import VoiceWidget
+                w = VoiceWidget(daemon)
+                if w.available():
+                    w.run()
+                else:
+                    daemon.menubar()
+            except Exception as e2:
+                print(f"voice UI error: {e2}")
+                print("install the voice extra:  pip install -e \".[voice]\"")
+                try:
+                    daemon.menubar()
+                except Exception:
+                    pass
     else:
         from jarvis.repl import main as repl_main
         repl_main()
