@@ -1,6 +1,11 @@
 import { useState } from "react";
-import { Camera, ExternalLink, X } from "lucide-react";
-import { getScreenshots, openScreenshotX, screenshotFileUrl } from "../lib/api";
+import { Camera, Crop, ExternalLink, PenTool, X } from "lucide-react";
+import {
+  captureScreenshot,
+  getScreenshots,
+  openScreenshotX,
+  screenshotFileUrl,
+} from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Button, CenteredSpinner } from "../components/ui";
 import { ErrorNote, PanelShell } from "./PanelShell";
@@ -16,18 +21,17 @@ function ago(ts: number): string {
 export default function Screenshots() {
   const { data, error, loading, reload } = useAsync(getScreenshots, []);
   const [zoom, setZoom] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  async function capture() {
-    setOpening(true);
+  async function capture(region: boolean) {
+    setBusy(true);
     try {
-      await openScreenshotX();
-      // give the user a moment to capture, then refresh the grid
-      setTimeout(reload, 2500);
+      await captureScreenshot(region); // saves to folder + clipboard
+      reload();
     } catch {
       /* ignore */
     } finally {
-      setOpening(false);
+      setBusy(false);
     }
   }
 
@@ -39,12 +43,31 @@ export default function Screenshots() {
       subtitle={data?.dir ? `ScreenshotX · ${data.dir}` : "ScreenshotX"}
       onReload={reload}
       actions={
-        <Button size="sm" variant="primary" onClick={() => void capture()} disabled={opening}>
-          <Camera size={13} /> {opening ? "Opening…" : "Capture (ScreenshotX)"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="primary" onClick={() => void capture(false)} disabled={busy}>
+            <Camera size={13} /> {busy ? "Capturing…" : "Capture"}
+          </Button>
+          <Button size="sm" variant="default" onClick={() => void capture(true)} disabled={busy} title="Drag-select an area">
+            <Crop size={13} /> Region
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void openScreenshotX()} title="Open ScreenshotX to edit">
+            <PenTool size={13} /> Edit in ScreenshotX
+          </Button>
+        </div>
       }
     >
       {error ? <ErrorNote error={error} /> : null}
+
+      {data?.permission_denied ? (
+        <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-300">
+          macOS is blocking access to your Desktop folder, so screenshots can't be
+          listed here (capture + clipboard still work). Grant access in{" "}
+          <span className="text-fg">System Settings → Privacy &amp; Security → Files and Folders</span>{" "}
+          (enable the Desktop folder for Python/Jarvis), or add{" "}
+          <span className="text-fg">Full Disk Access</span>. Your shots are in{" "}
+          <span className="text-fg">~/Desktop/ScreenshotX</span>.
+        </div>
+      ) : null}
 
       {data && !data.installed ? (
         <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">

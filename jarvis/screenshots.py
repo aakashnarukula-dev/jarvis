@@ -41,7 +41,7 @@ def screenshotx_app() -> Path | None:
 
 
 def launch() -> bool:
-    """Open ScreenshotX so the user can capture. Returns False if not installed."""
+    """Open ScreenshotX so the user can capture/edit. False if not installed."""
     app = screenshotx_app()
     try:
         if app is not None:
@@ -53,10 +53,39 @@ def launch() -> bool:
         return False
 
 
+def capture(region: bool = False) -> str | None:
+    """Actually take a screenshot into ~/Desktop/ScreenshotX AND copy it to the
+    clipboard (same as ScreenshotX). ``region`` = interactive drag-select, else
+    full screen. Returns the saved filename, or None on failure/cancel."""
+    import datetime
+    d = screenshotx_dir()
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d at %H.%M.%S")
+    name = f"Screenshot {stamp}.png"
+    path = d / name
+    cmd = ["screencapture", "-x"]            # -x: no shutter sound
+    if region:
+        cmd.append("-i")                     # interactive region selection
+    cmd.append(str(path))
+    try:
+        proc = subprocess.run(cmd)
+    except Exception:
+        return None
+    if proc.returncode != 0 or not path.exists():
+        return None  # cancelled or failed
+    # copy the PNG onto the clipboard, like ScreenshotX does
+    try:
+        subprocess.run(["osascript", "-e",
+                        f'set the clipboard to (read (POSIX file "{path}") as «class PNGf»)'])
+    except Exception:
+        pass
+    return name
+
+
 def _list() -> list[dict]:
+    """Raises PermissionError if macOS TCC blocks reading the Desktop folder."""
     d = screenshotx_dir()
     items = []
-    for p in d.iterdir():
+    for p in d.iterdir():  # may raise PermissionError (Desktop is TCC-protected)
         if p.suffix.lower() in _EXTS and p.is_file():
             try:
                 st = p.stat()
@@ -69,8 +98,16 @@ def _list() -> list[dict]:
 
 @router.get("/api/screenshots")
 def list_screenshots() -> dict:
+    denied = False
+    items: list[dict] = []
+    try:
+        items = _list()
+    except PermissionError:
+        denied = True  # backend lacks Desktop / Full Disk access
+    except Exception:
+        pass
     return {"dir": str(screenshotx_dir()), "installed": screenshotx_app() is not None,
-            "items": _list()}
+            "items": items, "permission_denied": denied}
 
 
 @router.get("/api/screenshots/file")
@@ -82,6 +119,12 @@ def screenshot_file(name: str = Query(...)):
     if not p.is_file() or p.suffix.lower() not in _EXTS:
         raise HTTPException(status_code=404, detail="not found")
     return FileResponse(str(p))
+
+
+@router.post("/api/screenshots/capture")
+def capture_screenshot(region: bool = Query(False)) -> dict:
+    name = capture(region=region)
+    return {"ok": name is not None, "name": name}
 
 
 @router.post("/api/screenshots/open")

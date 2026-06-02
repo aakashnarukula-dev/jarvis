@@ -181,6 +181,11 @@ export const installSkill = (id: string) =>
 
 // ── Screenshots (ScreenshotX) ───────────────────────────────────────────────
 export const getScreenshots = () => request<ScreenshotsResult>("/screenshots");
+export const captureScreenshot = (region = false) =>
+  request<{ ok: boolean; name: string | null }>(
+    `/screenshots/capture${region ? "?region=true" : ""}`,
+    { method: "POST" },
+  );
 export const openScreenshotX = () =>
   request<{ ok: boolean; installed: boolean }>("/screenshots/open", {
     method: "POST",

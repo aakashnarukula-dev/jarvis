@@ -9,19 +9,26 @@ from jarvis.types import Risk, ToolResult
 class TakeScreenshotTool(Tool):
     name = "take_screenshot"
     description = (
-        "Take a screenshot using ScreenshotX, the user's own screenshot app. Use "
-        "this whenever the USER asks to take/capture a screenshot — it launches "
-        "ScreenshotX for capture and saves to ~/Desktop/ScreenshotX."
+        "Take a screenshot now. Captures the screen, saves it to the user's "
+        "~/Desktop/ScreenshotX folder, and copies it to the clipboard (the "
+        "ScreenshotX behavior). Set region=true to let the user drag-select an "
+        "area; otherwise the full screen is captured. Use whenever the user asks "
+        "to take/capture a screenshot."
     )
-    input_schema = {"type": "object", "properties": {}}
+    input_schema = {
+        "type": "object",
+        "properties": {
+            "region": {"type": "boolean",
+                       "description": "True = interactive drag-select; false (default) = full screen."},
+        },
+    }
 
     def risk(self, args: dict[str, Any]) -> Risk:
         return Risk.AUTO
 
     def run(self, args: dict[str, Any]) -> ToolResult:
-        from jarvis.screenshots import launch, screenshotx_app
-        if screenshotx_app() is None:
-            return ToolResult(ok=False, error="ScreenshotX app not found (build it in ~/Developer/screenshotx).")
-        if launch():
-            return ToolResult(ok=True, output="Opened ScreenshotX — capture your screenshot; it saves to ~/Desktop/ScreenshotX.")
-        return ToolResult(ok=False, error="Could not launch ScreenshotX.")
+        from jarvis.screenshots import capture
+        name = capture(region=bool(args.get("region")))
+        if name:
+            return ToolResult(ok=True, output=f"Screenshot saved to ~/Desktop/ScreenshotX/{name} and copied to the clipboard.")
+        return ToolResult(ok=False, error="Screenshot failed or was cancelled.")

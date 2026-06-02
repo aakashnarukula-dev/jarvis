@@ -298,4 +298,5 @@ export interface ScreenshotsResult {
   dir: string;
   installed: boolean;
   items: Screenshot[];
+  permission_denied?: boolean; // macOS blocked reading the Desktop folder
 }
