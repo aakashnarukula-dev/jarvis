@@ -272,6 +272,7 @@ class VadListener:
         chunks = [leading.astype(np.float32) / 32768.0]
         silent = 0.0
         elapsed = 0.0
+        peak = self._rms(leading)  # loudest speech so far -> adaptive end threshold
         while elapsed < self.max_seconds:
             data, _ = stream.read(block)
             frame = np.asarray(data[:, 0], dtype=np.int16)
@@ -281,7 +282,12 @@ class VadListener:
                 daemon.hud.set_amplitude(min(1.0, rms * 3.5))
             except Exception:
                 pass
-            if rms > self.onset_threshold:
+            peak = max(peak, rms)
+            # End-of-speech is RELATIVE to how loud you were talking, so a steady
+            # fan/AC/background floor doesn't keep the recording open. "Silent" =
+            # dropped to ~35% of your speech peak (with a sane minimum floor).
+            silence_threshold = max(self.onset_threshold * 0.55, 0.35 * peak)
+            if rms > silence_threshold:
                 silent = 0.0
             else:
                 silent += step
