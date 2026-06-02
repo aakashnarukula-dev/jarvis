@@ -5,9 +5,11 @@ import {
   Check,
   ChevronDown,
   Cpu,
+  File as FileIcon,
   FileText,
   KeyRound,
   Mic,
+  Paperclip,
   Save,
   Square,
   Wrench,
@@ -15,12 +17,13 @@ import {
 } from "lucide-react";
 import {
   ApiError,
+  dictate,
+  fileSrc,
   getModels,
   getSkills,
   setSecret,
   streamChat,
   updateModels,
-  voiceListen,
 } from "../lib/api";
 import type {
   CatalogModel,
@@ -67,6 +70,28 @@ function basename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+/** Lower-cased file extension (no dot), or "" if none. */
+function extOf(path: string): string {
+  const name = basename(path);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+const IMAGE_EXTS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "heic",
+]);
+
+/** True if the path looks like an image we can preview with an <img> thumbnail. */
+function isImagePath(path: string): boolean {
+  return IMAGE_EXTS.has(extOf(path));
+}
+
 /** Parse a leading `@agent` token out of the message. */
 function parseAgent(text: string): { agent?: string; body: string } {
   const m = text.match(/^@([a-zA-Z][\w-]*)\s+([\s\S]+)$/);
@@ -103,9 +128,11 @@ export default function Chat() {
   const [showSlash, setShowSlash] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
 
-  // Drag-dropped local files (absolute paths) the agent can read on the next send.
+  // Drag-dropped / picked local files (absolute paths) the agent can read on the next send.
   const [attachments, setAttachments] = useState<string[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  // Mic dictation in flight: blocks the mic button + shows a "listening…" state.
+  const [dictating, setDictating] = useState(false);
 
   const abortRef = useRef<(() => void) | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -177,8 +204,54 @@ export default function Chat() {
     };
   }, []);
 
+  /** Merge new absolute paths into `attachments`, de-duped, preserving order. */
+  function addAttachments(paths: string[]) {
+    setAttachments((prev) => {
+      const merged = [...prev];
+      for (const p of paths) if (p && !merged.includes(p)) merged.push(p);
+      return merged;
+    });
+  }
+
   function removeAttachment(path: string) {
     setAttachments((prev) => prev.filter((p) => p !== path));
+  }
+
+  // ── attach button → native file picker (Tauri dialog plugin) ───────────────
+  // Dynamic-imported so a plain browser never tries to load the Tauri module.
+  // Returns real absolute paths the Python backend can open with the agent.
+  async function pickFiles() {
+    if (!isTauri()) return; // no native picker outside the Tauri webview
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({ multiple: true });
+      if (picked == null) return; // cancelled
+      const paths = Array.isArray(picked) ? picked : [picked];
+      addAttachments(paths);
+    } catch {
+      // dialog plugin unavailable — skip silently.
+    }
+  }
+
+  // ── mic button → dictate one utterance into the composer ───────────────────
+  // POST /api/voice/dictate blocks up to ~25s while the always-on voice agent
+  // records + transcribes; the returned text is APPENDED (not auto-sent) so the
+  // user can review/edit before sending. Works in plain browser too (it's HTTP).
+  async function runDictate() {
+    if (dictating) return;
+    setDictating(true);
+    try {
+      const { text } = await dictate();
+      const t = text.trim();
+      if (t) {
+        setInput((prev) => (prev ? `${prev}${/\s$/.test(prev) ? "" : " "}${t}` : t));
+        taRef.current?.focus();
+      }
+    } catch {
+      // transcription failed / timed out — leave the composer untouched.
+    } finally {
+      setDictating(false);
+    }
   }
 
   // ── slash autocomplete: active when the current "word" begins with "/" ─────
@@ -418,21 +491,11 @@ export default function Chat() {
           {attachments.length > 0 ? (
             <div className="mb-2 flex flex-wrap gap-1.5">
               {attachments.map((path) => (
-                <span
+                <AttachmentPreview
                   key={path}
-                  title={path}
-                  className="inline-flex max-w-[14rem] items-center gap-1 rounded border border-border bg-bg/60 px-1.5 py-0.5 text-[11px] text-fg"
-                >
-                  <FileText size={11} className="shrink-0 text-accent" />
-                  <span className="truncate">{basename(path)}</span>
-                  <button
-                    onClick={() => removeAttachment(path)}
-                    title="Remove"
-                    className="shrink-0 text-muted hover:text-fg"
-                  >
-                    <X size={11} />
-                  </button>
-                </span>
+                  path={path}
+                  onRemove={() => removeAttachment(path)}
+                />
               ))}
             </div>
           ) : null}
@@ -440,11 +503,24 @@ export default function Chat() {
           <div className="flex items-end gap-2">
             <Button
               size="icon"
-              variant={voice.state === "listening" ? "primary" : "ghost"}
-              title="Voice listen"
-              onClick={() => void voiceListen()}
+              variant={
+                dictating || voice.state === "listening" ? "primary" : "ghost"
+              }
+              title={dictating ? "Listening…" : "Dictate (mic → text)"}
+              disabled={dictating}
+              onClick={() => void runDictate()}
             >
-              <Mic size={15} />
+              <Mic size={15} className={dictating ? "animate-pulse" : ""} />
+            </Button>
+
+            <Button
+              size="icon"
+              variant="ghost"
+              title={isTauri() ? "Attach files" : "Attach (desktop app only)"}
+              disabled={!isTauri()}
+              onClick={() => void pickFiles()}
+            >
+              <Paperclip size={15} />
             </Button>
 
             <div className="flex-1">
@@ -478,6 +554,67 @@ export default function Chat() {
         </div>
       </div>
     </PanelShell>
+  );
+}
+
+// ── composer attachment previews ─────────────────────────────────────────────
+// Image files (png/jpg/jpeg/gif/webp/bmp/heic) render as a small thumbnail via
+// GET /api/file?path=…; everything else renders as a file chip with an icon.
+// Both show the filename and a ✕ remove button. The actual file is opened only
+// later by the Python agent when the attachment list is sent with the message.
+
+function AttachmentPreview({
+  path,
+  onRemove,
+}: {
+  path: string;
+  onRemove: () => void;
+}) {
+  const name = basename(path);
+  const ext = extOf(path);
+  const [broken, setBroken] = useState(false);
+
+  if (isImagePath(path) && !broken) {
+    return (
+      <div
+        title={path}
+        className="group relative h-12 w-12 overflow-hidden rounded-md border border-border bg-bg/60"
+      >
+        <img
+          src={fileSrc(path)}
+          alt={name}
+          onError={() => setBroken(true)}
+          className="h-full w-full object-cover"
+        />
+        <button
+          onClick={onRemove}
+          title="Remove"
+          className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-bg/80 text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg"
+        >
+          <X size={10} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <span
+      title={path}
+      className="inline-flex max-w-[14rem] items-center gap-1 rounded border border-border bg-bg/60 px-1.5 py-0.5 text-[11px] text-fg"
+    >
+      <FileIcon size={11} className="shrink-0 text-accent" />
+      <span className="truncate">{name}</span>
+      {ext ? (
+        <span className="shrink-0 uppercase text-muted">{ext}</span>
+      ) : null}
+      <button
+        onClick={onRemove}
+        title="Remove"
+        className="shrink-0 text-muted hover:text-fg"
+      >
+        <X size={11} />
+      </button>
+    </span>
   );
 }
 

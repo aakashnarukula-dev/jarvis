@@ -982,6 +982,39 @@ def voice_listen() -> dict:
     return {"ok": True, "delegated": True}
 
 
+@app.post("/api/voice/dictate")
+def voice_dictate() -> dict:
+    """Dictation for the GUI chat mic: ask the voice agent (sole mic owner) to
+    record+transcribe one utterance, and long-poll for the text. The backend
+    never opens the mic itself."""
+    import time as _t
+
+    from jarvis.voice import trigger
+
+    ts = trigger.request_dictate()
+    deadline = _t.time() + 25.0
+    while _t.time() < deadline:
+        rts, text = trigger.read_dictation()
+        if rts >= ts:
+            return {"text": text}
+        _t.sleep(0.2)
+    return {"text": ""}  # nothing transcribed / no voice agent running
+
+
+@app.get("/api/file")
+def get_file(path: str):
+    """Serve a local file (for chat attachment image previews). Localhost only."""
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse as _FR
+    p = Path(path).expanduser()
+    try:
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="permission denied")
+    return _FR(str(p))
+
+
 @app.post("/api/voice/say")
 def voice_say(body: dict) -> dict:
     text = (body or {}).get("text", "")

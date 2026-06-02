@@ -58,6 +58,24 @@ class VoiceDaemon:
             return ""
         return self.handle_utterance(text)
 
+    def dictate(self) -> str:
+        """Record + transcribe ONE utterance and return the text — no acting, no
+        speaking. Used by the GUI chat mic so dictated text lands in the composer.
+        Runs in the voice agent (the sole mic owner) via the dictate trigger."""
+        from jarvis.voice import mic
+
+        try:
+            self.tts.stop()
+        except Exception:
+            pass
+        self.hud.set_state(HUDState.LISTENING)
+        try:
+            audio = mic.record_until_silence(
+                on_chunk=lambda rms: self.hud.set_amplitude(min(1.0, rms * 3.5)))
+            return self.stt.transcribe(audio)
+        finally:
+            self.hud.set_state(HUDState.IDLE)
+
     def menubar(self):
         """Run a macOS menu-bar app: click 'Listen' (or the icon) to talk.
 

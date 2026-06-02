@@ -212,6 +212,15 @@ def run(daemon) -> None:
         except Exception:
             pass
 
+    def watch_dictate():
+        # the Desktop chat mic asks for dictation (record -> text, no acting)
+        try:
+            from jarvis.voice import trigger
+            trigger.watch_dictate(lambda: daemon.dictate())
+        except Exception:
+            pass
+
     threading.Thread(target=wake, daemon=True).start()
     threading.Thread(target=watch_trigger, daemon=True).start()
+    threading.Thread(target=watch_dictate, daemon=True).start()
     app.run()

@@ -162,6 +162,18 @@ export const voiceListen = () =>
   request<Ok>("/voice/listen", { method: "POST" });
 export const voiceSay = (text: string) =>
   request<Ok>("/voice/say", { method: "POST", json: { text } });
+/**
+ * Dictate one utterance. Blocks up to ~25s while the always-on voice agent
+ * records + transcribes via the mic, then returns the text ("" on timeout).
+ * The backend never opens the mic itself, so there's no device conflict.
+ */
+export const dictate = () =>
+  request<{ text: string }>("/voice/dictate", { method: "POST" });
+
+// ── Files ─────────────────────────────────────────────────────────────────
+/** Absolute URL for an <img src> of a local file — works in dev (proxy) and packaged (direct). */
+export const fileSrc = (path: string) =>
+  `${BASE}/file?path=${encodeURIComponent(path)}`;
 
 // ── Live Canvas / A2UI ────────────────────────────────────────────────────
 export const getCanvas = () => request<CanvasState>("/canvas");
