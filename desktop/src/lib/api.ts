@@ -1,6 +1,7 @@
 // The ONLY module that knows URLs. One typed async function per endpoint.
 // Everything goes through the Vite /api proxy -> http://127.0.0.1:8765.
 import type {
+  CanvasState,
   Channel,
   ChatEvent,
   Contact,
@@ -8,6 +9,8 @@ import type {
   GoogleLoginResult,
   GoogleStatus,
   Health,
+  HubInstallResult,
+  HubSkill,
   McpResult,
   McpToggleResult,
   MemoryResult,
@@ -18,6 +21,7 @@ import type {
   ScheduleJob,
   ScheduleToggleResult,
   SecretsList,
+  SetCanvasRequest,
   Skill,
   SkillDetail,
   Status,
@@ -151,7 +155,40 @@ export const voiceListen = () =>
 export const voiceSay = (text: string) =>
   request<Ok>("/voice/say", { method: "POST", json: { text } });
 
+// ── Live Canvas / A2UI ────────────────────────────────────────────────────
+export const getCanvas = () => request<CanvasState>("/canvas");
+export const setCanvas = (body: SetCanvasRequest) =>
+  request<Ok>("/canvas", { method: "POST", json: body });
+export const clearCanvas = () =>
+  request<Ok>("/canvas/clear", { method: "POST" });
+
+// ── Skills marketplace ─────────────────────────────────────────────────────
+export const getSkillHub = (q?: string) =>
+  request<HubSkill[]>(`/skillhub${qs({ q })}`);
+export const installSkill = (id: string) =>
+  request<HubInstallResult>("/skillhub/install", {
+    method: "POST",
+    json: { id },
+  });
+
 // ── SSE helpers ───────────────────────────────────────────────────────────
+
+/** Subscribe to the live Canvas state SSE at GET /api/canvas/state. */
+export function subscribeCanvas(
+  onState: (state: CanvasState) => void,
+  opts?: { onError?: (err: unknown) => void },
+): () => void {
+  const es = new EventSource(`${BASE}/canvas/state`);
+  es.onmessage = (ev) => {
+    try {
+      onState(JSON.parse(ev.data) as CanvasState);
+    } catch {
+      // ignore
+    }
+  };
+  es.onerror = (ev) => opts?.onError?.(ev);
+  return () => es.close();
+}
 
 /**
  * Stream a chat completion. POST /api/chat returns text/event-stream.

@@ -3,12 +3,12 @@
 @tailwind utilities;
 
 :root {
-  /* Glass Cockpit design tokens (see docs/desktop-spec.md) */
-  --bg: #0a0e14;
-  --panel: #111722;
-  --border: #1d2735;
-  --fg: #c5d1e0;
-  --muted: #5b6b80;
+  /* True-black neutral dark theme (no blue tint) */
+  --bg: #0a0a0a;
+  --panel: #161616;
+  --border: #272727;
+  --fg: #e4e4e7;
+  --muted: #7a7a7a;
   --accent: #22d3ee;
 
   color-scheme: dark;

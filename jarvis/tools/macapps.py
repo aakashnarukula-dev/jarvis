@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import glob
+import os
 import subprocess
 from typing import Any
 
@@ -10,6 +12,38 @@ from jarvis.types import Risk, ToolResult
 def _escape(s: str) -> str:
     """Escape backslashes and double-quotes for safe embedding in AppleScript."""
     return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _find_app(query: str) -> str | None:
+    """Best-effort path to an installed .app whose name matches ``query``.
+
+    Handles real-world names like "Adobe Photoshop 2026" when the user says
+    just "Photoshop": matches on substring, then on all-tokens-present."""
+    q = query.lower().strip().removesuffix(".app")
+    paths: set[str] = set()
+    try:
+        out = subprocess.run(
+            ["mdfind", "kMDItemContentType == 'com.apple.application-bundle'"],
+            capture_output=True, text=True, timeout=5).stdout
+        paths.update(p for p in out.splitlines() if p.endswith(".app"))
+    except Exception:
+        pass
+    for d in ("/Applications", os.path.expanduser("~/Applications"),
+              "/System/Applications", "/System/Applications/Utilities"):
+        paths.update(glob.glob(os.path.join(d, "*.app")))
+
+    def name(p: str) -> str:
+        return os.path.basename(p)[:-4].lower()
+
+    cands = [p for p in paths if q in name(p)]
+    if not cands:
+        toks = q.split()
+        cands = [p for p in paths if toks and all(t in name(p) for t in toks)]
+    if not cands:
+        return None
+    # prefer an exact/startswith hit, then the shortest name
+    cands.sort(key=lambda p: (name(p) != q, not name(p).startswith(q), len(name(p))))
+    return cands[0]
 
 
 def _run_osascript(script: str) -> ToolResult:
@@ -26,11 +60,14 @@ def _run_osascript(script: str) -> ToolResult:
 
 class OpenAppTool(Tool):
     name = "open_app"
-    description = "Open (launch / focus) a macOS application by name."
+    description = (
+        "Open (launch / focus) a macOS application by name. A partial name works "
+        "— 'Photoshop' resolves to 'Adobe Photoshop 2026'."
+    )
     input_schema = {
         "type": "object",
         "properties": {
-            "app": {"type": "string", "description": "Application name, e.g. 'Safari'."},
+            "app": {"type": "string", "description": "Application name, e.g. 'Safari' or 'Photoshop'."},
         },
         "required": ["app"],
     }
@@ -42,11 +79,19 @@ class OpenAppTool(Tool):
         app = args["app"]
         try:
             proc = subprocess.run(["open", "-a", app], capture_output=True, text=True)
-            if proc.returncode != 0:
-                return ToolResult(
-                    ok=False, error=(proc.stderr or "").strip() or "open failed"
-                )
-            return ToolResult(ok=True, output=f"Opened {app}")
+            if proc.returncode == 0:
+                return ToolResult(ok=True, output=f"Opened {app}")
+            # exact name missed (e.g. "Photoshop" vs "Adobe Photoshop 2026") -> fuzzy
+            match = _find_app(app)
+            if match:
+                proc2 = subprocess.run(["open", match], capture_output=True, text=True)
+                if proc2.returncode == 0:
+                    return ToolResult(ok=True, output=f"Opened {os.path.basename(match)[:-4]}")
+                return ToolResult(ok=False, error=(proc2.stderr or "").strip() or "open failed")
+            return ToolResult(
+                ok=False,
+                error=f"No installed application matching '{app}'. "
+                      f"{(proc.stderr or '').strip()}")
         except Exception as e:
             return ToolResult(ok=False, error=str(e))
 

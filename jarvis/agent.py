@@ -23,8 +23,11 @@ SYSTEM_PROMPT = (
     "thing. For a large task you may call the `delegate` tool to run subtasks in "
     "parallel. The user and their contacts may write in English, Telugu (తెలుగు), or "
     "romanized Telugu / Tenglish (Telugu words in Latin script, e.g. 'Ala unnav ra' = "
-    "'how are you, bro'). Understand all three, and reply in the SAME language and "
-    "script the person used. When the task is done, give a short final answer with no tool call."
+    "'how are you, bro'). Understand all three. HARD RULE: reply ONLY in English or "
+    "Telugu — never any other language. If the person wrote in Telugu or Tenglish, "
+    "reply in that same Telugu/Tenglish form; otherwise reply in English. Even if a "
+    "message arrives in another language, still answer only in English (or Telugu). "
+    "When the task is done, give a short final answer with no tool call."
 )
 
 _HARD_HINTS = ("architect", "design", "refactor", "debug", "complex",

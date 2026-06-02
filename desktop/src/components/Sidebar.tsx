@@ -37,11 +37,6 @@ export function Sidebar() {
       className="flex h-full w-52 shrink-0 flex-col border-r border-border bg-panel"
       aria-label="Panels"
     >
-      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <span className="text-base font-bold text-accent">◆</span>
-        <span className="text-sm font-bold tracking-wide text-fg">JARVIS</span>
-      </div>
-
       <div
         ref={listRef}
         role="listbox"

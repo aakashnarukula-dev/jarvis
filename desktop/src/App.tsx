@@ -28,6 +28,7 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
+      <Titlebar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main className="min-w-0 flex-1 overflow-hidden bg-bg">
@@ -36,6 +37,23 @@ export default function App() {
       </div>
       <StatusBar />
       <CommandPalette />
+    </div>
+  );
+}
+
+// Draggable window strip. `data-tauri-drag-region` lets you move the frameless
+// window by this bar; the left padding clears the macOS traffic lights so the
+// brand no longer sits underneath them.
+function Titlebar() {
+  return (
+    <div
+      data-tauri-drag-region
+      className="flex h-9 shrink-0 select-none items-center border-b border-border bg-panel pl-[80px] pr-3"
+    >
+      <span className="pointer-events-none flex items-center gap-2">
+        <span className="text-sm font-bold text-accent">◆</span>
+        <span className="text-xs font-bold tracking-[0.2em] text-fg">JARVIS</span>
+      </span>
     </div>
   );
 }

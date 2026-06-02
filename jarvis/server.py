@@ -40,6 +40,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Feature routers built as separate modules (Live Canvas, Skill Hub).
+try:
+    from jarvis import canvas as _canvas
+    app.include_router(_canvas.router)
+except Exception:
+    pass
+try:
+    from jarvis import skillhub as _skillhub
+    app.include_router(_skillhub.router)
+except Exception:
+    pass
+
 _START_TS = time.time()
 
 # Lazily-built singletons (heavy: model detection, tool registry, DBs).

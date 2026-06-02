@@ -233,3 +233,37 @@ export interface SayRequest {
 export interface Ok {
   ok: boolean;
 }
+
+// ── Live Canvas / A2UI ──────────────────────────────────────────────────────
+// GET /api/canvas (one-shot) + GET /api/canvas/state (SSE)
+export type CanvasKind = "empty" | "html" | "markdown" | "image" | "json";
+export interface CanvasState {
+  kind: CanvasKind;
+  content: string; // html string, markdown, image data-uri/url, or JSON text
+  title: string;
+  ts: number;
+}
+export interface SetCanvasRequest {
+  kind: CanvasKind;
+  content: string;
+  title?: string;
+}
+
+// ── Skills marketplace (agentskills.io-style) ───────────────────────────────
+// GET /api/skillhub
+export interface HubSkill {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  tags: string[];
+  installed: boolean;
+  url?: string;
+}
+// POST /api/skillhub/install
+export interface HubInstallResult {
+  ok: boolean;
+  name: string;
+  installed: boolean;
+  error?: string;
+}

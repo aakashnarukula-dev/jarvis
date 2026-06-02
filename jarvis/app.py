@@ -153,6 +153,11 @@ def _register_optional(bus: ToolBus) -> None:
         tools += [WhatsAppReadTool(), WhatsAppSendTool()]
     except Exception:
         pass
+    try:
+        from jarvis.tools.canvas import CanvasRenderTool
+        tools += [CanvasRenderTool()]
+    except Exception:
+        pass
     for t in tools:
         bus.register(t)
 

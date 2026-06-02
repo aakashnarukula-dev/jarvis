@@ -3,7 +3,9 @@ import type { Status, VoiceState } from "./types";
 
 export type PanelId =
   | "chat"
+  | "canvas"
   | "skills"
+  | "skillhub"
   | "memory"
   | "tools"
   | "messaging"
