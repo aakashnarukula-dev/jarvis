@@ -70,6 +70,18 @@ def main() -> None:
             print(f"whatsapp unavailable: {e}")
             print("needs: pip install -e \".[browser]\" && playwright install chromium; "
                   "set WHATSAPP_ALLOWED_CONTACTS=<names> and WHATSAPP_AUTO_SEND=true to auto-reply")
+    elif cmd in ("install-agent", "uninstall-agent"):
+        from jarvis.launchagent import install_all, uninstall_all
+        if cmd == "install-agent":
+            paths = install_all()
+            print("installed + loaded LaunchAgents (start automatically at login):")
+            for p in paths:
+                print("  ", p)
+            print('\n"Hey Jarvis" voice (menubar) + self-refine scheduler now run at login.')
+            print("Grant Microphone permission when prompted so the wake-word can listen.")
+        else:
+            uninstall_all()
+            print("removed Jarvis LaunchAgents (no longer starts at login)")
     elif cmd == "consolidate":
         from jarvis.config import Config
         from jarvis.consolidate import Consolidator

@@ -4,7 +4,7 @@ Local autonomous Mac agent — always-local, hybrid-brain, voice-capable. Full
 north-star design in
 [`docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md`](docs/superpowers/specs/2026-06-01-jarvis-local-agent-design.md).
 
-All 5 specs are built, wired into the live loop, and tested (**459 passing tests**), with a coder-style Textual TUI as the default interface. The
+All 5 specs are built, wired into the live loop, and tested (**464 passing tests**), with a coder-style Textual TUI as the default interface. The
 software-complete subsystems run for real; the hardware/credential-bound ones
 have working interfaces and need a dep, key, or GUI to actually fire (see
 **Status** below).
@@ -96,6 +96,8 @@ python -m jarvis curate       # age/archive unused skills (usage-weighted, never
 python -m jarvis telegram     # text Jarvis from your phone (set TELEGRAM_BOT_TOKEN)
 python -m jarvis whatsapp      # WhatsApp Web: reply to allowlisted friends (scan QR once)
 python -m jarvis voice        # "Hey Jarvis" wake-word + menubar push-to-talk -> speak -> it acts
+python -m jarvis install-agent    # ALWAYS-ON at login: voice ("Hey Jarvis") + self-refine loop
+python -m jarvis uninstall-agent  # stop running at login
 python -m jarvis secret set ANTHROPIC_API_KEY   # store a credential in the macOS Keychain (hidden input)
 python -m jarvis secret list                    # list credential NAMES (never values)
 ```
@@ -114,7 +116,7 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 ## Test
 
 ```bash
-pytest          # 459 tests
+pytest          # 464 tests
 ```
 
 ## Vs OpenClaw / Hermes
