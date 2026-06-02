@@ -16,17 +16,20 @@ _COL = {
     "thinking": (0.61, 0.55, 1.0), "speaking": (1.0, 0.82, 0.48),
 }
 _REST = [4, 9, 14, 9, 14, 9, 4]
+_STATUS_ITEM = None  # strong refs so the menu-bar item + target survive
+_MENU_TARGET = None
 
 
 def run(daemon) -> None:
     import objc
     from AppKit import (
         NSApplication, NSApplicationActivationPolicyAccessory, NSBackingStoreBuffered,
-        NSBezierPath, NSColor, NSScreen, NSStatusWindowLevel, NSTimer, NSView, NSWindow,
+        NSBezierPath, NSColor, NSImage, NSMenu, NSMenuItem, NSScreen, NSStatusBar,
+        NSStatusWindowLevel, NSTimer, NSVariableStatusItemLength, NSView, NSWindow,
         NSWindowCollectionBehaviorCanJoinAllSpaces, NSWindowCollectionBehaviorStationary,
         NSWindowStyleMaskBorderless,
     )
-    from Foundation import NSMakeRect
+    from Foundation import NSMakeRect, NSObject
 
     def rgba(c, a):
         return NSColor.colorWithCalibratedRed_green_blue_alpha_(c[0], c[1], c[2], a)
@@ -93,6 +96,20 @@ def run(daemon) -> None:
                 NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
                     NSMakeRect(x, ocy - h, 2, h * 2), 1, 1).fill()
 
+    class MenuTarget(NSObject):
+        def listen_(self, _sender):
+            threading.Thread(target=daemon.listen, daemon=True).start()
+
+        def toggleWidget_(self, _sender):
+            win = self._win
+            if win.isVisible():
+                win.orderOut_(None)
+            else:
+                win.orderFront_(None)
+
+        def quit_(self, _sender):
+            NSApplication.sharedApplication().terminate_(None)
+
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
     scr = NSScreen.mainScreen().frame()
@@ -110,6 +127,34 @@ def run(daemon) -> None:
     view = PillView.alloc().initWithFrame_(NSMakeRect(0, 0, W, H))
     win.setContentView_(view)
     win.makeKeyAndOrderFront_(None)
+
+    # menu-bar icon with Listen / Show-Hide / Quit (kept as module-strong refs so
+    # the status item + its weakly-referenced target are never GC'd)
+    global _STATUS_ITEM, _MENU_TARGET
+    _MENU_TARGET = target = MenuTarget.alloc().init()
+    target._win = win
+    _STATUS_ITEM = NSStatusBar.systemStatusBar().statusItemWithLength_(
+        NSVariableStatusItemLength)
+    btn = _STATUS_ITEM.button()
+    try:
+        img = NSImage.imageWithSystemSymbolName_accessibilityDescription_("waveform", "Jarvis")
+        img.setTemplate_(True)
+        btn.setImage_(img)
+    except Exception:
+        btn.setTitle_("◉")
+    menu = NSMenu.alloc().init()
+    for title, sel, key in (
+        ("Listen", "listen:", "l"),
+        ("Show / Hide Widget", "toggleWidget:", "h"),
+    ):
+        mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
+        mi.setTarget_(target)
+        menu.addItem_(mi)
+    menu.addItem_(NSMenuItem.separatorItem())
+    q = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Quit Jarvis", "quit:", "q")
+    q.setTarget_(target)
+    menu.addItem_(q)
+    _STATUS_ITEM.setMenu_(menu)
 
     NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
         0.05, view, "tick:", None, True)
