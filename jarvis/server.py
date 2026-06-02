@@ -134,6 +134,22 @@ async def chat(body: dict) -> StreamingResponse:
     """
     text = (body or {}).get("text") or ""
     agent_name = (body or {}).get("agent")
+    attachments = (body or {}).get("attachments") or []
+
+    # Drag-dropped local files arrive as absolute paths. Prepend a note so the
+    # agent knows to open them with its file/pdf/vision tools. The paths reach
+    # the agent purely as text — file reading happens through the agent's own
+    # tools, never in the webview.
+    if isinstance(attachments, list):
+        paths = [str(p) for p in attachments if str(p).strip()]
+        if paths:
+            text = (
+                "[The user attached these local files — read them with your "
+                "file/pdf/image tools if relevant:\n"
+                + "\n".join(paths)
+                + "\n]\n\n"
+                + text
+            )
 
     import asyncio
     import queue as _queue

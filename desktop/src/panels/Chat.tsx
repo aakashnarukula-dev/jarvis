@@ -1,10 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUp, Mic, Square, Wrench } from "lucide-react";
-import { getSkills, streamChat, voiceListen } from "../lib/api";
-import type { ChatEvent, Skill, VoiceStateName } from "../lib/types";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Cpu,
+  FileText,
+  KeyRound,
+  Mic,
+  Save,
+  Square,
+  Wrench,
+  X,
+} from "lucide-react";
+import {
+  ApiError,
+  getModels,
+  getSkills,
+  setSecret,
+  streamChat,
+  updateModels,
+  voiceListen,
+} from "../lib/api";
+import type {
+  CatalogModel,
+  ChatEvent,
+  ModelsConfig,
+  ModelsUpdateResult,
+  Skill,
+  VoiceStateName,
+} from "../lib/types";
 import { useStore } from "../lib/store";
-import { Button } from "../components/ui";
+import { Button, Input } from "../components/ui";
 import { PanelShell } from "./PanelShell";
 import { Markdown } from "./chat/Markdown";
 import { SkillDocPopover } from "./chat/SkillPopover";
@@ -28,6 +55,17 @@ const voiceDot: Record<VoiceStateName, string> = {
   thinking: "bg-amber-400 animate-pulse",
   speaking: "bg-emerald-400 animate-pulse",
 };
+
+/** True only inside the Tauri webview — drag-drop file paths are unavailable in a plain browser. */
+function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/** Last path segment, for displaying a dropped file's name on its chip. */
+function basename(path: string): string {
+  const parts = path.split(/[/\\]/);
+  return parts[parts.length - 1] || path;
+}
 
 /** Parse a leading `@agent` token out of the message. */
 function parseAgent(text: string): { agent?: string; body: string } {
@@ -65,6 +103,10 @@ export default function Chat() {
   const [showSlash, setShowSlash] = useState(false);
   const [slashIdx, setSlashIdx] = useState(0);
 
+  // Drag-dropped local files (absolute paths) the agent can read on the next send.
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+
   const abortRef = useRef<(() => void) | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
@@ -92,6 +134,52 @@ export default function Chat() {
 
   // Cancel any in-flight stream on unmount.
   useEffect(() => () => abortRef.current?.(), []);
+
+  // ── Tauri webview drag-drop → real absolute file paths ─────────────────────
+  // Browser HTML drag-drop can't read absolute paths; Tauri's native event can.
+  // File CONTENT is never read here — only the paths are captured and later
+  // handed to the Python backend, which opens them with the agent's tools.
+  // Guarded so a plain browser (dev) silently skips it instead of crashing.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+        const un = await getCurrentWebview().onDragDropEvent((e) => {
+          if (e.payload.type === "over" || e.payload.type === "enter") {
+            setDragOver(true);
+          } else if (e.payload.type === "drop") {
+            const dropped = e.payload.paths;
+            setDragOver(false);
+            setAttachments((prev) => {
+              const merged = [...prev];
+              for (const p of dropped) {
+                if (!merged.includes(p)) merged.push(p);
+              }
+              return merged;
+            });
+          } else {
+            // leave / cancel
+            setDragOver(false);
+          }
+        });
+        if (cancelled) un();
+        else unlisten = un;
+      } catch {
+        // Not in a Tauri webview, or the API is unavailable — skip silently.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  function removeAttachment(path: string) {
+    setAttachments((prev) => prev.filter((p) => p !== path));
+  }
 
   // ── slash autocomplete: active when the current "word" begins with "/" ─────
   const slashQuery = useMemo(() => {
@@ -150,14 +238,22 @@ export default function Chat() {
 
   function send() {
     const raw = input.trim();
-    if (!raw || streaming) return;
+    const sending = attachments;
+    if ((!raw && sending.length === 0) || streaming) return;
     const { agent, body } = parseAgent(raw);
+
+    // Show the dropped files inline with the user's turn so the transcript is honest.
+    const userText =
+      sending.length > 0
+        ? `${raw}${raw ? "\n\n" : ""}📎 ${sending.map(basename).join(", ")}`
+        : raw;
 
     setInput("");
     setShowSlash(false);
+    setAttachments([]);
     setMsgs((l) => [
       ...l,
-      { role: "user", parts: [{ kind: "text", text: raw }], agent },
+      { role: "user", parts: [{ kind: "text", text: userText }], agent },
       { role: "assistant", parts: [], agent },
     ]);
     setStreaming(true);
@@ -184,6 +280,7 @@ export default function Chat() {
       },
       {
         agent,
+        attachments: sending.length > 0 ? sending : undefined,
         onClose: () => {
           setStreaming(false);
           abortRef.current = null;
@@ -239,13 +336,34 @@ export default function Chat() {
       title="Chat"
       subtitle="Streaming agent conversation — POST /api/chat"
       actions={
-        <div className="flex items-center gap-1.5 text-[11px] text-muted">
-          <span className={`h-2 w-2 rounded-full ${voiceDot[voice.state]}`} />
-          {voice.state}
+        <div className="flex items-center gap-3">
+          <ModelQuickSwitch />
+          <div className="flex items-center gap-1.5 text-[11px] text-muted">
+            <span className={`h-2 w-2 rounded-full ${voiceDot[voice.state]}`} />
+            {voice.state}
+          </div>
         </div>
       }
     >
-      <div className="mx-auto flex h-full max-w-3xl flex-col">
+      <div className="relative mx-auto flex h-full max-w-3xl flex-col">
+        {/* drag-over highlight (Tauri native file drop) */}
+        <AnimatePresence>
+          {dragOver ? (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-lg border-2 border-dashed border-accent/70 bg-accent/[0.06]"
+            >
+              <div className="flex items-center gap-2 rounded-md border border-accent/50 bg-panel px-3 py-2 text-[13px] text-accent">
+                <FileText size={14} />
+                Drop files to attach
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
         {/* transcript */}
         <div ref={scrollRef} className="flex-1 space-y-3 overflow-auto pb-4">
           {empty ? (
@@ -297,6 +415,28 @@ export default function Chat() {
             ) : null}
           </AnimatePresence>
 
+          {attachments.length > 0 ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {attachments.map((path) => (
+                <span
+                  key={path}
+                  title={path}
+                  className="inline-flex max-w-[14rem] items-center gap-1 rounded border border-border bg-bg/60 px-1.5 py-0.5 text-[11px] text-fg"
+                >
+                  <FileText size={11} className="shrink-0 text-accent" />
+                  <span className="truncate">{basename(path)}</span>
+                  <button
+                    onClick={() => removeAttachment(path)}
+                    title="Remove"
+                    className="shrink-0 text-muted hover:text-fg"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+
           <div className="flex items-end gap-2">
             <Button
               size="icon"
@@ -329,7 +469,7 @@ export default function Chat() {
                 variant="primary"
                 title="Send (⏎)"
                 onClick={send}
-                disabled={!input.trim()}
+                disabled={!input.trim() && attachments.length === 0}
               >
                 <ArrowUp size={15} />
               </Button>
@@ -475,6 +615,239 @@ function UserText({
           <span key={i}>{seg.text}</span>
         ),
       )}
+    </div>
+  );
+}
+
+// ── in-chat model quick-switch ──────────────────────────────────────────────
+// A compact picker for the STRONG model, living in the Chat header. The full
+// Models panel still owns fast/cheap, routing and provider-key management; this
+// is just a fast switch for the model you're actively reasoning with.
+
+/** Group catalog entries by provider, preserving catalog order. */
+function groupByProvider(
+  catalog: CatalogModel[],
+): { provider: string; models: CatalogModel[] }[] {
+  const order: string[] = [];
+  for (const m of catalog) if (!order.includes(m.provider)) order.push(m.provider);
+  return order.map((provider) => ({
+    provider,
+    models: catalog.filter((m) => m.provider === provider),
+  }));
+}
+
+function ModelQuickSwitch() {
+  const [cfg, setCfg] = useState<ModelsConfig | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // When a switch returns needs_key, hold the prompt + the pending model id.
+  const [keyPrompt, setKeyPrompt] = useState<ModelsUpdateResult | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [keyValue, setKeyValue] = useState("");
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  function refresh() {
+    getModels()
+      .then(setCfg)
+      .catch(() => {});
+  }
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  // Close on outside click / Escape.
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const catalog = cfg?.catalog ?? [];
+  const groups = useMemo(() => groupByProvider(catalog), [catalog]);
+  const strong = cfg?.strong ?? "";
+  const current = catalog.find((m) => m.id === strong);
+  const label = current?.label ?? (strong || "model");
+
+  async function applyStrong(id: string): Promise<ModelsUpdateResult | null> {
+    return updateModels({ strong: id });
+  }
+
+  async function pick(id: string) {
+    if (id === strong) {
+      setOpen(false);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setKeyPrompt(null);
+    setPendingId(id);
+    try {
+      const res = await applyStrong(id);
+      if (res && res.ok === false && res.needs_key) {
+        setKeyPrompt(res); // keep the dropdown open for the inline key input
+      } else {
+        setOpen(false);
+        setPendingId(null);
+        refresh();
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to switch model.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitKey() {
+    if (!keyPrompt?.needs_key || !pendingId || !keyValue.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const stored = await setSecret(keyPrompt.needs_key, keyValue.trim());
+      if (!stored.ok) {
+        setError(`Could not save ${keyPrompt.needs_key} to the Keychain.`);
+        return;
+      }
+      setKeyValue("");
+      const res = await applyStrong(pendingId);
+      if (res && res.ok === false && res.needs_key) {
+        setError("Key saved but the model still reports it as missing.");
+      } else {
+        setKeyPrompt(null);
+        setPendingId(null);
+        setOpen(false);
+        refresh();
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        title="Switch model (strong)"
+        className="flex items-center gap-1.5 rounded-md border border-border bg-panel px-2 py-1 text-[11px] text-fg hover:border-muted"
+      >
+        <Cpu size={12} className="text-accent" />
+        <span className="max-w-[12rem] truncate font-mono">{label}</span>
+        <ChevronDown size={12} className="text-muted" />
+      </button>
+
+      <AnimatePresence>
+        {open ? (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.1 }}
+            className="absolute right-0 top-full z-40 mt-1 w-72 overflow-hidden rounded-md border border-border bg-panel shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-border px-2 py-1 text-[10px] uppercase tracking-wide text-muted">
+              <span>strong model</span>
+              <span className="normal-case text-muted/80">✓ key set · 🔑 needs key</span>
+            </div>
+
+            {keyPrompt?.needs_key ? (
+              <div className="border-b border-amber-500/30 bg-amber-500/5 p-2.5">
+                <div className="mb-1.5 flex items-center gap-1.5 text-[12px] text-amber-300">
+                  <KeyRound size={12} />
+                  {catalog.find((m) => m.id === pendingId)?.label ??
+                    keyPrompt.model}{" "}
+                  needs <code className="text-amber-200">{keyPrompt.needs_key}</code>
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    type="password"
+                    autoFocus
+                    placeholder={`Paste ${keyPrompt.needs_key}…`}
+                    value={keyValue}
+                    onChange={(e) => setKeyValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void submitKey();
+                    }}
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busy || !keyValue.trim()}
+                    onClick={() => void submitKey()}
+                  >
+                    <Save size={12} />
+                    {busy ? "…" : "Save"}
+                  </Button>
+                </div>
+                <p className="mt-1 text-[10px] text-muted">
+                  Stored in the macOS Keychain. The key value is never shown.
+                </p>
+              </div>
+            ) : null}
+
+            {error ? (
+              <div className="border-b border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-400">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="max-h-72 overflow-auto">
+              {groups.length === 0 ? (
+                <div className="px-2.5 py-2 text-[11px] text-muted">
+                  No models in the catalog.
+                </div>
+              ) : (
+                groups.map((g) => (
+                  <div key={g.provider}>
+                    <div className="bg-bg/40 px-2 py-1 text-[10px] uppercase tracking-wide text-muted">
+                      {g.provider}
+                    </div>
+                    {g.models.map((m) => {
+                      const active = m.id === strong;
+                      return (
+                        <button
+                          key={m.id}
+                          disabled={busy}
+                          onClick={() => void pick(m.id)}
+                          className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-[12px] disabled:opacity-50 ${
+                            active ? "bg-accent/10" : "hover:bg-bg/60"
+                          }`}
+                        >
+                          {active ? (
+                            <Check size={12} className="shrink-0 text-accent" />
+                          ) : (
+                            <span className="w-3 shrink-0" />
+                          )}
+                          <span className="min-w-0 flex-1 truncate text-fg">
+                            {m.label}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-muted">
+                            {m.local ? "local" : m.key_present ? "✓" : "🔑"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

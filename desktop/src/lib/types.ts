@@ -39,6 +39,7 @@ export type ChatEvent = ChatTokenEvent | ChatToolEvent | ChatDoneEvent;
 export interface ChatRequest {
   text: string;
   agent?: string;
+  attachments?: string[]; // absolute local file paths the agent may read
 }
 
 // GET /api/skills

@@ -41,14 +41,26 @@ export default function App() {
   );
 }
 
-// Draggable window strip. `data-tauri-drag-region` lets you move the frameless
-// window by this bar; the left padding clears the macOS traffic lights so the
-// brand no longer sits underneath them.
+// Draggable window strip. We use BOTH `data-tauri-drag-region` and a
+// programmatic `startDragging()` on mouse-down — the data attribute alone is
+// unreliable with an overlay title bar, so the explicit call guarantees the
+// window moves. Left padding clears the macOS traffic lights.
 function Titlebar() {
+  function onMouseDown(e: React.MouseEvent) {
+    if (e.button !== 0) return;
+    // don't start a drag from an interactive control
+    if ((e.target as HTMLElement).closest("button,input,a,select,textarea")) return;
+    if (!("__TAURI_INTERNALS__" in window)) return; // plain browser dev: no-op
+    import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().startDragging())
+      .catch(() => {});
+  }
   return (
     <div
       data-tauri-drag-region
+      onMouseDown={onMouseDown}
       className="flex h-9 shrink-0 select-none items-center border-b border-border bg-panel pl-[80px] pr-3"
+      style={{ cursor: "grab" }}
     >
       <span className="pointer-events-none flex items-center gap-2">
         <span className="text-sm font-bold text-accent">◆</span>

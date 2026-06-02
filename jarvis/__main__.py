@@ -3,6 +3,30 @@ from __future__ import annotations
 import sys
 
 
+def _voice_model(cfg) -> str:
+    """Pick a voice model that RELIABLY calls tools (open apps, send messages).
+    llama3.2 is fast but botches tool calls. Preference order:
+    1) Gemini Flash if a key is set — fast AND excellent at tool use,
+    2) a capable local tool-caller (fast + private),
+    3) the free Ollama Cloud model,
+    4) the configured cheap model."""
+    import os
+    import subprocess
+    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+        return "gemini/gemini-2.5-flash"
+    try:
+        out = subprocess.run(["ollama", "list"], capture_output=True,
+                             text=True, timeout=5).stdout
+    except Exception:
+        out = ""
+    for m in ("qwen2.5", "qwen3", "llama3.3", "llama3.1"):
+        if m in out:
+            return f"ollama_chat/{m}"
+    if cfg.strong_model and "cloud" in cfg.strong_model:
+        return cfg.strong_model  # free Ollama Cloud model — strong at tool use
+    return cfg.cheap_model
+
+
 def main() -> None:
     args = sys.argv[1:]
     try:
@@ -137,11 +161,15 @@ def main() -> None:
         from jarvis.app import build_agent
         from jarvis.config import Config
         from jarvis.voice.daemon import VoiceDaemon
-        # Voice must be snappy: force the fast LOCAL model (never the slow cloud
-        # strong model), and skip reflection/learning so replies come back fast.
         cfg = Config()
-        cfg.strong_model = cfg.cheap_model
-        daemon = VoiceDaemon(build_agent(cfg, reflect=False, learn=False, max_steps=5))
+        # Voice needs a model that reliably CALLS TOOLS (open apps, send msgs).
+        # auto_approve so AUTO/ASK tools never block on an un-answerable prompt
+        # in the background agent; reflect/learn off for snappier replies.
+        vm = _voice_model(cfg)
+        cfg.cheap_model = cfg.strong_model = vm
+        print(f"voice model: {vm}")
+        daemon = VoiceDaemon(build_agent(cfg, auto_approve=True, reflect=False,
+                                         learn=False, max_steps=6))
         # native Cocoa pill first (truly transparent); webview, then menubar fallbacks
         try:
             from jarvis.voice.native_widget import run as run_native

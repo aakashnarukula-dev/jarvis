@@ -199,7 +199,12 @@ export function subscribeCanvas(
 export function streamChat(
   text: string,
   onEvent: (event: ChatEvent) => void,
-  opts?: { agent?: string; onError?: (err: unknown) => void; onClose?: () => void },
+  opts?: {
+    agent?: string;
+    attachments?: string[];
+    onError?: (err: unknown) => void;
+    onClose?: () => void;
+  },
 ): () => void {
   const controller = new AbortController();
 
@@ -211,7 +216,11 @@ export function streamChat(
           "Content-Type": "application/json",
           Accept: "text/event-stream",
         },
-        body: JSON.stringify({ text, agent: opts?.agent }),
+        body: JSON.stringify({
+          text,
+          agent: opts?.agent,
+          attachments: opts?.attachments,
+        }),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
