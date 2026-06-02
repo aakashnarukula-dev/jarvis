@@ -57,7 +57,8 @@ class WakeWord:
         while not self._stop:
             detected = False
             with sd.InputStream(samplerate=mic.SAMPLE_RATE, channels=1,
-                                dtype="int16", blocksize=_FRAME) as stream:
+                                dtype="int16", blocksize=_FRAME,
+                                device=mic.input_device()) as stream:
                 while not self._stop:
                     data, _ = stream.read(_FRAME)
                     frame = np.asarray(data[:, 0], dtype=np.int16)

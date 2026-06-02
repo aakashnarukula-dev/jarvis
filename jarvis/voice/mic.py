@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 
 SAMPLE_RATE = 16000  # what whisper expects
 
 
 def available() -> bool:
     return importlib.util.find_spec("sounddevice") is not None
+
+
+def input_device():
+    """Mic to use: JARVIS_MIC_DEVICE (index or name substring) if set, else the
+    system default. Lets you target a USB mic without making it the default."""
+    dev = os.environ.get("JARVIS_MIC_DEVICE")
+    if not dev:
+        return None
+    return int(dev) if dev.isdigit() else dev
 
 
 def record_until_silence(max_seconds: float = 12.0, silence_seconds: float = 1.2,
@@ -29,7 +39,7 @@ def record_until_silence(max_seconds: float = 12.0, silence_seconds: float = 1.2
     silent = 0.0
     elapsed = 0.0
     with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
-                        blocksize=block) as stream:
+                        blocksize=block, device=input_device()) as stream:
         while elapsed < max_seconds:
             data, _ = stream.read(block)
             mono = data[:, 0]

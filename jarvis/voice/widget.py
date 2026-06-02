@@ -40,7 +40,7 @@ class VoiceWidget:
         x, y = self._position()
         self.window = webview.create_window(
             "Jarvis", url="file://" + live_overlay_html_path(), js_api=self,
-            width=300, height=96, x=x, y=y, frameless=True, easy_drag=True,
+            width=150, height=46, x=x, y=y, frameless=True, easy_drag=True,
             on_top=True, transparent=True, resizable=False,
         )
         webview.start(self._on_start)
@@ -51,29 +51,38 @@ class VoiceWidget:
         try:
             import WebKit
             from AppKit import NSApp, NSColor
+            clear = NSColor.clearColor()
 
-            def clear_webview(view):
+            def clear_view(view):
                 try:
+                    # every view's CALayer is a candidate black background
+                    try:
+                        layer = view.layer()
+                        if layer is not None:
+                            layer.setBackgroundColor_(clear.CGColor())
+                            layer.setOpaque_(False)
+                    except Exception:
+                        pass
                     if isinstance(view, WebKit.WKWebView):
                         try:
                             view.setValue_forKey_(False, "drawsBackground")
                         except Exception:
                             pass
                         try:
-                            view.setUnderPageBackgroundColor_(NSColor.clearColor())
+                            view.setUnderPageBackgroundColor_(clear)
                         except Exception:
                             pass
                     for sub in (view.subviews() or []):
-                        clear_webview(sub)
+                        clear_view(sub)
                 except Exception:
                     pass
 
             for win in NSApp.windows():
                 try:
                     win.setOpaque_(False)
-                    win.setBackgroundColor_(NSColor.clearColor())
+                    win.setBackgroundColor_(clear)
                     win.setHasShadow_(False)
-                    clear_webview(win.contentView())
+                    clear_view(win.contentView())
                 except Exception:
                     pass
         except Exception:
@@ -84,9 +93,9 @@ class VoiceWidget:
         try:
             from AppKit import NSScreen
             sw = int(NSScreen.mainScreen().frame().size.width)
-            return (sw - 300) // 2, 60
+            return (sw - 150) // 2, 50
         except Exception:
-            return 600, 60
+            return 600, 50
 
     def _on_start(self) -> None:
         # AppKit mutations must run on the main thread; schedule a few retries in
