@@ -44,6 +44,11 @@ class VoiceDaemon:
         """Record from the mic until silence, transcribe, then act + speak."""
         from jarvis.voice import mic
 
+        # barge-in: if Jarvis is mid-sentence when this fires, shut it up now.
+        try:
+            self.tts.stop()
+        except Exception:
+            pass
         self.hud.set_state(HUDState.LISTENING)
         audio = mic.record_until_silence(
             on_chunk=lambda rms: self.hud.set_amplitude(min(1.0, rms * 3.5)))

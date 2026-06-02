@@ -135,8 +135,13 @@ def main() -> None:
             print("\nstopped")
     elif cmd == "voice":
         from jarvis.app import build_agent
+        from jarvis.config import Config
         from jarvis.voice.daemon import VoiceDaemon
-        daemon = VoiceDaemon(build_agent())
+        # Voice must be snappy: force the fast LOCAL model (never the slow cloud
+        # strong model), and skip reflection/learning so replies come back fast.
+        cfg = Config()
+        cfg.strong_model = cfg.cheap_model
+        daemon = VoiceDaemon(build_agent(cfg, reflect=False, learn=False, max_steps=5))
         # native Cocoa pill first (truly transparent); webview, then menubar fallbacks
         try:
             from jarvis.voice.native_widget import run as run_native

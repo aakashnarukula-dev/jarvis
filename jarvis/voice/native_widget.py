@@ -20,6 +20,30 @@ _STATUS_ITEM = None  # strong refs so the menu-bar item + target survive
 _MENU_TARGET = None
 
 
+def _open_desktop() -> None:
+    """Launch the Jarvis Desktop (Tauri) GUI from the menu-bar menu. Prefers the
+    installed .app, falls back to the built dev binary, then `tauri dev`."""
+    import os
+    import subprocess
+    from pathlib import Path
+
+    import jarvis
+
+    repo = Path(jarvis.__file__).resolve().parent.parent
+    app = Path.home() / "Applications" / "Jarvis Desktop.app"
+    debug_bin = repo / "desktop" / "src-tauri" / "target" / "debug" / "jarvis-desktop"
+    try:
+        if app.exists():
+            subprocess.Popen(["open", str(app)])
+        elif debug_bin.exists():
+            subprocess.Popen([str(debug_bin)], cwd=str(repo / "desktop"))
+        else:
+            subprocess.Popen(["npm", "run", "tauri", "dev"], cwd=str(repo / "desktop"),
+                             env={**os.environ})
+    except Exception:
+        pass
+
+
 def run(daemon) -> None:
     import objc
     from AppKit import (
@@ -84,17 +108,25 @@ def run(daemon) -> None:
                 inner.fill()
 
             n = 7
-            bx0 = px + 26
-            bw = PILL_W - 26 - 12
-            gap = bw / n
+            bw = 2.2          # bar width
+            gap = 7.0         # centre-to-centre spacing (tighter, bars sit nearer)
+            maxbar = PILL_H / 2.0 - 5.0   # half-height cap: total bar <= PILL_H-10
+            span = (n - 1) * gap
+            # centre the cluster in the area between the orb and the right edge
+            area_l = ocx + 12
+            area_r = px + PILL_W - 10
+            bx0 = area_l + max(0.0, (area_r - area_l - span) / 2.0)
             rgba(col, 0.95).set()
             for i in range(n):
                 rest = _REST[i] / 14.0
                 live = abs(math.sin(self._t * 7 + i * 0.9))
-                h = max(1.5, (PILL_H / 2.0 - 4) * (rest * 0.45 + (0.55 + 0.9 * rest) * live * amp))
-                x = bx0 + i * gap + gap * 0.5 - 1
+                v = rest * 0.4 + 0.6 * live * amp
+                if v > 1.0:
+                    v = 1.0   # never let a bar exceed the pill
+                h = max(1.3, maxbar * v)
+                x = bx0 + i * gap
                 NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                    NSMakeRect(x, ocy - h, 2, h * 2), 1, 1).fill()
+                    NSMakeRect(x, ocy - h, bw, h * 2), 1, 1).fill()
 
     class MenuTarget(NSObject):
         def listen_(self, _sender):
@@ -106,6 +138,9 @@ def run(daemon) -> None:
                 win.orderOut_(None)
             else:
                 win.orderFront_(None)
+
+        def openDesktop_(self, _sender):
+            threading.Thread(target=_open_desktop, daemon=True).start()
 
         def quit_(self, _sender):
             NSApplication.sharedApplication().terminate_(None)
@@ -145,6 +180,7 @@ def run(daemon) -> None:
     menu = NSMenu.alloc().init()
     for title, sel, key in (
         ("Listen", "listen:", "l"),
+        ("Open Jarvis Desktop", "openDesktop:", "o"),
         ("Show / Hide Widget", "toggleWidget:", "h"),
     ):
         mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)

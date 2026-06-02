@@ -155,10 +155,11 @@ def test_nonzero_return_yields_not_ok(cap):
 
 
 def test_open_app_nonzero_return(cap):
+    # exact `open -a` fails -> fuzzy match finds nothing for a junk name
     cap.proc = FakeProc(returncode=1, stderr="no app")
-    res = OpenAppTool().run({"app": "Nope"})
+    res = OpenAppTool().run({"app": "Nope-zzz-not-a-real-app"})
     assert not res.ok
-    assert res.error == "no app"
+    assert "No installed application matching" in res.error
 
 
 def test_send_imessage_nonzero_return(cap):

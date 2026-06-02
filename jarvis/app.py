@@ -172,7 +172,10 @@ def default_bus(config: Config) -> ToolBus:
 
 
 def build_agent(config: Config | None = None, auto_approve: bool = False, *,
-                learn: bool = True, include_delegate: bool = True) -> Agent:
+                learn: bool = True, include_delegate: bool = True,
+                reflect: bool = True, max_steps: int = 12) -> Agent:
+    # reflect=False + low max_steps => snappy agent (no critique retry, no
+    # post-turn lesson LLM call) — used for the voice path.
     try:
         from jarvis.secrets import load_into_env
         load_into_env()  # pull stored credentials (Keychain) into env before model detection
@@ -205,8 +208,8 @@ def build_agent(config: Config | None = None, auto_approve: bool = False, *,
         perception = None
 
     return Agent(
-        config, router, bus, SafetyGate(config), memory,
-        reflection=Reflection(config, router),
+        config, router, bus, SafetyGate(config), memory, max_steps=max_steps,
+        reflection=Reflection(config, router) if reflect else None,
         skills=skills,
         macro=MacroCache(path=str(HOME / "macros.json")),
         perception=perception,

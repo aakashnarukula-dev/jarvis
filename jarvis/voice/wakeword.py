@@ -20,7 +20,7 @@ class WakeWord:
     touched only at call time so importing this module stays cheap.
     """
 
-    def __init__(self, model_name: str = _MODEL, threshold: float = 0.5) -> None:
+    def __init__(self, model_name: str = _MODEL, threshold: float = 0.35) -> None:
         self.model_name = model_name
         self.threshold = threshold
         self.model = None
@@ -94,7 +94,7 @@ class WakeWord:
                     on_wake()  # mic is free now -> records the spoken command
                 except Exception:
                     pass
-                time.sleep(0.6)  # debounce so one "Hey Jarvis" fires once
+                time.sleep(0.25)  # brief debounce so one "Hey Jarvis" fires once
                 try:
                     model.reset()
                 except Exception:

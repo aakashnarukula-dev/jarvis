@@ -4,11 +4,7 @@
 use std::process::{Child, Command};
 use std::sync::Mutex;
 
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, RunEvent, WindowEvent,
-};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 /// Absolute path to the venv Python that runs the Jarvis core.
@@ -55,15 +51,7 @@ impl BackendProcess {
     }
 }
 
-/// Show + focus the main window (used by tray "Show" and the shortcut).
-fn show_main(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
-}
-
-/// Toggle the main window's visibility (used by the ⌘⇧J global shortcut and tray).
+/// Toggle the main window's visibility (used by the ⌘⇧J global shortcut).
 fn toggle_main(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         match win.is_visible() {
@@ -106,44 +94,17 @@ fn main() {
                 eprintln!("[jarvis] failed to register global shortcut: {e}");
             }
 
-            // 3) Build the system tray with Show/Hide + Quit.
-            let show_item = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit Jarvis", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-
-            TrayIconBuilder::with_id("main")
-                .icon(app.default_window_icon().unwrap().clone())
-                .icon_as_template(true)
-                .tooltip("Jarvis")
-                .menu(&tray_menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => toggle_main(app),
-                    "quit" => {
-                        app.state::<BackendProcess>().kill();
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main(tray.app_handle());
-                    }
-                })
-                .build(app)?;
-
+            // No system tray: the always-on voice agent owns the single menu-bar
+            // icon. This is a normal dock app (⌘⇧J shows/hides; closing quits it).
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { .. } = event {
                 // Closing the main window tears down the whole app + backend.
                 if window.label() == "main" {
-                    window.app_handle().state::<BackendProcess>().kill();
+                    let app = window.app_handle();
+                    app.state::<BackendProcess>().kill();
+                    app.exit(0);
                 }
             }
         })

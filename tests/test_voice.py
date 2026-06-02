@@ -26,6 +26,12 @@ class FakeProc:
     stdout: str = ""
     stderr: str = ""
 
+    def wait(self) -> int:  # TTS now uses Popen(...).wait()
+        return self.returncode
+
+    def poll(self):
+        return self.returncode
+
 
 class Capture:
     """Records calls to subprocess.run and returns a canned FakeProc."""
@@ -47,14 +53,14 @@ class Capture:
 
 def test_tts_builds_say_argv_with_text(monkeypatch):
     cap = Capture()
-    monkeypatch.setattr(tts_mod.subprocess, "run", cap)
+    monkeypatch.setattr(tts_mod.subprocess, "Popen", cap)
     assert TTS().speak("hello world") is True
     assert cap.last["argv"] == ["say", "hello world"]
 
 
 def test_tts_includes_voice_flag(monkeypatch):
     cap = Capture()
-    monkeypatch.setattr(tts_mod.subprocess, "run", cap)
+    monkeypatch.setattr(tts_mod.subprocess, "Popen", cap)
     assert TTS().speak("hi", voice="Samantha") is True
     assert cap.last["argv"] == ["say", "-v", "Samantha", "hi"]
 
@@ -68,7 +74,7 @@ def test_tts_empty_text_does_not_run(monkeypatch):
 
 def test_tts_nonzero_return_is_false(monkeypatch):
     cap = Capture(FakeProc(returncode=1, stderr="boom"))
-    monkeypatch.setattr(tts_mod.subprocess, "run", cap)
+    monkeypatch.setattr(tts_mod.subprocess, "Popen", cap)
     assert TTS().speak("hi") is False
 
 
@@ -76,7 +82,7 @@ def test_tts_exception_is_false(monkeypatch):
     def boom(*a, **k):
         raise OSError("no say")
 
-    monkeypatch.setattr(tts_mod.subprocess, "run", boom)
+    monkeypatch.setattr(tts_mod.subprocess, "Popen", boom)
     assert TTS().speak("hi") is False
 
 
