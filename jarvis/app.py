@@ -60,6 +60,11 @@ def _register_optional(bus: ToolBus) -> None:
     except Exception:
         pass
     try:
+        from jarvis.tools.screen_record import SaveScreenshotTool, ScreenRecordTool
+        tools += [SaveScreenshotTool(), ScreenRecordTool()]
+    except Exception:
+        pass
+    try:
         from jarvis.tools.google import (
             CalendarCreateTool, CalendarListTool, GmailSearchTool, GmailSendTool,
         )

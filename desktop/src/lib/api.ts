@@ -17,6 +17,7 @@ import type {
   Message,
   MessageThread,
   ModelsConfig,
+  ModelsUpdateResult,
   Ok,
   ScheduleJob,
   ScheduleToggleResult,
@@ -135,7 +136,7 @@ export const toggleScheduleJob = (id: string) =>
 // ── Models ────────────────────────────────────────────────────────────────
 export const getModels = () => request<ModelsConfig>("/models");
 export const updateModels = (body: UpdateModelsRequest) =>
-  request<Ok>("/models", { method: "POST", json: body });
+  request<ModelsUpdateResult>("/models", { method: "POST", json: body });
 
 // ── Secrets ───────────────────────────────────────────────────────────────
 export const getSecrets = () => request<SecretsList>("/secrets");

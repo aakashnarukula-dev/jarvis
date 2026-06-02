@@ -1,13 +1,30 @@
 import { useEffect, useMemo, useState } from "react";
-import { Cloud, Cpu, Gauge, Save, Zap } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Cloud,
+  Cpu,
+  Gauge,
+  KeyRound,
+  Save,
+  Server,
+  Zap,
+} from "lucide-react";
 import {
   ApiError,
   getCost,
   getModels,
   getStatus,
+  setSecret,
   updateModels,
 } from "../lib/api";
-import type { Cost, ModelsConfig, Status } from "../lib/types";
+import type {
+  CatalogModel,
+  Cost,
+  ModelsConfig,
+  ModelsUpdateResult,
+  Status,
+} from "../lib/types";
 import { useAsync } from "../lib/useAsync";
 import {
   Badge,
@@ -16,6 +33,7 @@ import {
   CardBody,
   CardHeader,
   CenteredSpinner,
+  Input,
 } from "../components/ui";
 import { ErrorNote, PanelShell } from "./PanelShell";
 
@@ -25,15 +43,28 @@ function isLocal(model: string): boolean {
   return model.startsWith("ollama_chat/") || model.startsWith("ollama/");
 }
 
-/** Flatten provider model lists into a unique, sorted option set. */
-function allModels(cfg: ModelsConfig | null): string[] {
-  if (!cfg) return [];
-  const set = new Set<string>();
-  for (const p of cfg.providers) for (const m of p.models) set.add(m);
-  // Guarantee the currently-selected values appear even if a provider dropped.
-  if (cfg.cheap) set.add(cfg.cheap);
-  if (cfg.strong) set.add(cfg.strong);
-  return [...set].sort();
+/** Stable provider order for the grouped picker (mirrors the catalog order). */
+function providerOrder(catalog: CatalogModel[]): string[] {
+  const seen: string[] = [];
+  for (const m of catalog) if (!seen.includes(m.provider)) seen.push(m.provider);
+  return seen;
+}
+
+/** Group catalog entries by provider, preserving catalog order. */
+function groupByProvider(
+  catalog: CatalogModel[],
+): { provider: string; models: CatalogModel[] }[] {
+  return providerOrder(catalog).map((provider) => ({
+    provider,
+    models: catalog.filter((m) => m.provider === provider),
+  }));
+}
+
+/** Tier badge: Local / Cloud / Key, matching how the model is accessed. */
+function tierBadge(m: CatalogModel) {
+  if (m.local) return <Badge tone="low">local</Badge>;
+  if (m.key_env) return <Badge tone="accent">cloud · key</Badge>;
+  return <Badge tone="accent">cloud</Badge>;
 }
 
 export default function Models() {
@@ -42,7 +73,7 @@ export default function Models() {
   return (
     <PanelShell
       title="Models"
-      subtitle="Hybrid brain — cheap vs strong routing"
+      subtitle="Hybrid brain — pick fast & strong models, manage provider keys"
       onReload={() => models.reload()}
     >
       {models.error ? (
@@ -55,28 +86,27 @@ export default function Models() {
         <CenteredSpinner label="Loading models" />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <RoutingCard cfg={models.data} onSaved={() => models.reload()} />
+          <PickerCard cfg={models.data} onSaved={() => models.reload()} />
           <CostMeter />
-          <ProvidersCard cfg={models.data} />
+          <ProviderKeysCard cfg={models.data} onSaved={() => models.reload()} />
         </div>
       )}
     </PanelShell>
   );
 }
 
-function RoutingCard({
+// ── Role picker (Fast + Strong) ─────────────────────────────────────────────
+
+function PickerCard({
   cfg,
   onSaved,
 }: {
   cfg: ModelsConfig | null;
   onSaved: () => void;
 }) {
-  const options = useMemo(() => allModels(cfg), [cfg]);
+  const catalog = cfg?.catalog ?? [];
   const [cheap, setCheap] = useState(cfg?.cheap ?? "");
   const [strong, setStrong] = useState(cfg?.strong ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
 
   // Re-sync local state when the backing config reloads.
   useEffect(() => {
@@ -84,117 +114,411 @@ function RoutingCard({
     setStrong(cfg?.strong ?? "");
   }, [cfg?.cheap, cfg?.strong]);
 
-  const dirty = cheap !== (cfg?.cheap ?? "") || strong !== (cfg?.strong ?? "");
-
-  async function save() {
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      await updateModels({ cheap, strong });
-      setSaved(true);
-      onSaved();
-      window.setTimeout(() => setSaved(false), 2000);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save models.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <Card>
+    <Card className="lg:col-span-2">
       <CardHeader
         title="Active routing"
-        subtitle="Pick the two-tier brain — POST /api/models"
-        actions={
-          saved ? <Badge tone="low">saved</Badge> : dirty ? (
-            <Badge tone="medium">unsaved</Badge>
-          ) : null
-        }
+        subtitle="Pick the two-tier brain — proprietary + open-source (Ollama)"
       />
-      <CardBody className="space-y-4">
-        <ModelSelect
+      <CardBody className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <RoleSelector
           icon={<Zap size={13} className="text-emerald-400" />}
-          label="Cheap"
-          hint="fast / low-cost — most turns"
-          value={cheap}
-          options={options}
-          onChange={setCheap}
+          role="cheap"
+          title="Fast (cheap)"
+          hint="most turns — low latency & cost"
+          current={cfg?.cheap ?? ""}
+          selected={cheap}
+          catalog={catalog}
+          onSelect={setCheap}
+          onSaved={onSaved}
         />
-        <ModelSelect
+        <RoleSelector
           icon={<Cpu size={13} className="text-accent" />}
-          label="Strong"
+          role="strong"
+          title="Strong"
           hint="deep reasoning — escalations"
-          value={strong}
-          options={options}
-          onChange={setStrong}
+          current={cfg?.strong ?? ""}
+          selected={strong}
+          catalog={catalog}
+          onSelect={setStrong}
+          onSaved={onSaved}
         />
-
-        <div>
+        <div className="lg:col-span-2">
           <div className="mb-1 text-xs text-muted">Routing rules</div>
-          <pre className="max-h-40 overflow-auto rounded border border-border bg-bg p-2 text-xs text-muted">
+          <pre className="max-h-32 overflow-auto rounded border border-border bg-bg p-2 text-xs text-muted">
             {JSON.stringify(cfg?.routing ?? {}, null, 2)}
           </pre>
-        </div>
-
-        {error ? <ErrorNote error={error} /> : null}
-
-        <div className="flex justify-end">
-          <Button variant="primary" disabled={busy || !dirty} onClick={() => void save()}>
-            <Save size={14} />
-            {busy ? "Saving…" : "Save"}
-          </Button>
         </div>
       </CardBody>
     </Card>
   );
 }
 
-function ModelSelect({
+function RoleSelector({
   icon,
-  label,
+  role,
+  title,
   hint,
-  value,
-  options,
-  onChange,
+  current,
+  selected,
+  catalog,
+  onSelect,
+  onSaved,
 }: {
   icon: React.ReactNode;
-  label: string;
+  role: "cheap" | "strong";
+  title: string;
   hint: string;
-  value: string;
-  options: string[];
-  onChange: (v: string) => void;
+  current: string;
+  selected: string;
+  catalog: CatalogModel[];
+  onSelect: (id: string) => void;
+  onSaved: () => void;
 }) {
+  const groups = useMemo(() => groupByProvider(catalog), [catalog]);
+  const chosen = catalog.find((m) => m.id === selected);
+  const dirty = selected !== current;
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  // When a save returns needs_key, hold the prompt state here.
+  const [keyPrompt, setKeyPrompt] = useState<ModelsUpdateResult | null>(null);
+  const [keyValue, setKeyValue] = useState("");
+
+  function flashSaved() {
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 2000);
+  }
+
+  async function doUpdate(): Promise<ModelsUpdateResult | null> {
+    const body = role === "cheap" ? { cheap: selected } : { strong: selected };
+    return updateModels(body);
+  }
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    setKeyPrompt(null);
+    try {
+      const res = await doUpdate();
+      if (res && res.ok === false && res.needs_key) {
+        setKeyPrompt(res);
+      } else {
+        flashSaved();
+        onSaved();
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save model.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitKey() {
+    if (!keyPrompt?.needs_key || !keyValue.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const stored = await setSecret(keyPrompt.needs_key, keyValue.trim());
+      if (!stored.ok) {
+        setError(`Could not save ${keyPrompt.needs_key} to the Keychain.`);
+        return;
+      }
+      setKeyValue("");
+      // Retry the switch now that the key is stored.
+      const res = await doUpdate();
+      if (res && res.ok === false && res.needs_key) {
+        setError("Key saved but the model still reports it as missing.");
+      } else {
+        setKeyPrompt(null);
+        flashSaved();
+        onSaved();
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <label className="block">
-      <div className="mb-1 flex items-center gap-1.5">
+    <div className="rounded-lg border border-border/70 bg-bg p-3">
+      <div className="mb-2 flex items-center gap-1.5">
         {icon}
-        <span className="text-[13px] font-medium text-fg">{label}</span>
-        {value ? (
-          <Badge tone={isLocal(value) ? "low" : "accent"}>
-            {isLocal(value) ? "local" : "cloud"}
-          </Badge>
+        <span className="text-[13px] font-medium text-fg">{title}</span>
+        {chosen ? tierBadge(chosen) : null}
+        {saved ? (
+          <Badge tone="low">saved</Badge>
+        ) : dirty ? (
+          <Badge tone="medium">unsaved</Badge>
         ) : null}
         <span className="ml-auto text-[11px] text-muted">{hint}</span>
       </div>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-8 w-full rounded-md border border-border bg-bg px-2 font-mono text-[13px] text-fg focus:border-accent/70 focus:outline-none"
-      >
-        {value && !options.includes(value) ? (
-          <option value={value}>{value}</option>
-        ) : null}
-        {options.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
-        ))}
-      </select>
-    </label>
+
+      <div className="relative">
+        <select
+          value={selected}
+          onChange={(e) => {
+            onSelect(e.target.value);
+            setKeyPrompt(null);
+            setError(null);
+          }}
+          className="h-8 w-full appearance-none rounded-md border border-border bg-panel px-2 pr-7 font-mono text-[13px] text-fg focus:border-accent/70 focus:outline-none"
+        >
+          {selected && !catalog.some((m) => m.id === selected) ? (
+            <option value={selected}>{selected}</option>
+          ) : null}
+          {groups.map((g) => (
+            <optgroup key={g.provider} label={g.provider}>
+              {g.models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                  {m.local ? " · local" : m.key_env ? " · cloud" : " · cloud"}
+                  {m.key_present ? " ✓" : " 🔑"}
+                  {m.note ? ` — ${m.note}` : ""}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <ChevronDown
+          size={14}
+          className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted"
+        />
+      </div>
+
+      {chosen ? (
+        <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted">
+          {chosen.local ? (
+            <Cpu size={11} className="text-emerald-400" />
+          ) : (
+            <Cloud size={11} className="text-accent" />
+          )}
+          <code className="text-fg/80">{chosen.id}</code>
+          {chosen.key_env ? (
+            chosen.key_present ? (
+              <span className="ml-auto flex items-center gap-1 text-emerald-400">
+                <Check size={11} /> key set
+              </span>
+            ) : (
+              <span className="ml-auto flex items-center gap-1 text-amber-400">
+                <KeyRound size={11} /> needs key
+              </span>
+            )
+          ) : (
+            <span className="ml-auto text-emerald-400">no key needed</span>
+          )}
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="mt-2">
+          <ErrorNote error={error} />
+        </div>
+      ) : null}
+
+      {keyPrompt?.needs_key ? (
+        <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
+          <div className="mb-1.5 flex items-center gap-1.5 text-[12px] text-amber-300">
+            <KeyRound size={12} />
+            {chosen?.label ?? keyPrompt.model} needs{" "}
+            <code className="text-amber-200">{keyPrompt.needs_key}</code>
+          </div>
+          <div className="flex gap-2">
+            <Input
+              type="password"
+              autoFocus
+              placeholder={`Paste ${keyPrompt.needs_key}…`}
+              value={keyValue}
+              onChange={(e) => setKeyValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submitKey();
+              }}
+            />
+            <Button
+              variant="primary"
+              disabled={busy || !keyValue.trim()}
+              onClick={() => void submitKey()}
+            >
+              <Save size={13} />
+              {busy ? "Saving…" : "Save key"}
+            </Button>
+          </div>
+          <p className="mt-1 text-[10px] text-muted">
+            Stored encrypted in the macOS Keychain. The key value is never shown.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-2 flex justify-end">
+          <Button
+            variant="primary"
+            disabled={busy || !dirty}
+            onClick={() => void save()}
+          >
+            <Save size={13} />
+            {busy ? "Saving…" : "Use this model"}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
+
+// ── Provider keys (pre-add / status) ────────────────────────────────────────
+
+function ProviderKeysCard({
+  cfg,
+  onSaved,
+}: {
+  cfg: ModelsConfig | null;
+  onSaved: () => void;
+}) {
+  // Build one row per distinct proprietary provider (those with a key_env).
+  const rows = useMemo(() => {
+    const byEnv = new Map<string, { provider: string; key_env: string }>();
+    for (const m of cfg?.catalog ?? []) {
+      if (m.key_env && !byEnv.has(m.key_env)) {
+        byEnv.set(m.key_env, { provider: m.provider, key_env: m.key_env });
+      }
+    }
+    return [...byEnv.values()];
+  }, [cfg?.catalog]);
+
+  const keys = cfg?.keys ?? {};
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader
+        title="Provider keys"
+        subtitle="Pre-add API keys — saved to the macOS Keychain, values never shown"
+        actions={<Server size={14} className="text-muted" />}
+      />
+      <CardBody className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {rows.length === 0 ? (
+          <p className="text-xs text-muted">No proprietary providers.</p>
+        ) : (
+          rows.map((r) => (
+            <ProviderKeyRow
+              key={r.key_env}
+              provider={r.provider}
+              keyEnv={r.key_env}
+              present={!!keys[r.key_env]}
+              onSaved={onSaved}
+            />
+          ))
+        )}
+        <div className="sm:col-span-2 mt-1 flex items-center gap-1.5 rounded border border-border/60 bg-bg px-2.5 py-1.5 text-[11px] text-muted">
+          <Cpu size={12} className="text-emerald-400" />
+          Ollama Local models run fully on-device — no key required.
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+function ProviderKeyRow({
+  provider,
+  keyEnv,
+  present,
+  onSaved,
+}: {
+  provider: string;
+  keyEnv: string;
+  present: boolean;
+  onSaved: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function save() {
+    if (!value.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await setSecret(keyEnv, value.trim());
+      if (!res.ok) {
+        setError(`Could not save ${keyEnv}.`);
+        return;
+      }
+      setValue("");
+      setOpen(false);
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2000);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded border border-border/60 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[13px] font-medium text-fg">
+            {provider}
+          </div>
+          <code className="text-[10px] text-muted">{keyEnv}</code>
+        </div>
+        {present ? (
+          <Badge tone="low">
+            <Check size={10} className="mr-0.5" />
+            key set
+          </Badge>
+        ) : (
+          <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>
+            <KeyRound size={12} />
+            {open ? "Cancel" : "Add key"}
+          </Button>
+        )}
+        {saved ? <Badge tone="low">saved</Badge> : null}
+      </div>
+
+      {present ? (
+        <button
+          className="mt-1 text-[10px] text-muted underline-offset-2 hover:text-fg hover:underline"
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? "Cancel" : "Replace key"}
+        </button>
+      ) : null}
+
+      {open ? (
+        <div className="mt-2 space-y-1.5">
+          <div className="flex gap-2">
+            <Input
+              type="password"
+              autoFocus
+              placeholder={`Paste ${keyEnv}…`}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void save();
+              }}
+            />
+            <Button
+              variant="primary"
+              disabled={busy || !value.trim()}
+              onClick={() => void save()}
+            >
+              <Save size={13} />
+              {busy ? "…" : "Save"}
+            </Button>
+          </div>
+          {error ? <ErrorNote error={error} /> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ── Cost meter (kept from the original panel) ───────────────────────────────
 
 function CostMeter() {
   const [cost, setCost] = useState<Cost | null>(null);
@@ -330,57 +654,5 @@ function Stat({
       </div>
       <div className="mt-0.5 font-mono text-[15px] text-fg">{value}</div>
     </div>
-  );
-}
-
-function ProvidersCard({ cfg }: { cfg: ModelsConfig | null }) {
-  const providers = cfg?.providers ?? [];
-  return (
-    <Card className="lg:col-span-2">
-      <CardHeader
-        title="Providers"
-        subtitle={`${providers.length} configured · local runs on-device, cloud bills per token`}
-      />
-      <CardBody className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {providers.length === 0 ? (
-          <p className="text-xs text-muted">No providers configured.</p>
-        ) : (
-          providers.map((p) => {
-            const local = p.models.length > 0 && p.models.every(isLocal);
-            return (
-              <div
-                key={p.name}
-                className="rounded border border-border/60 p-2.5"
-              >
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[13px] font-medium text-fg">
-                    {local ? (
-                      <Cpu size={13} className="text-emerald-400" />
-                    ) : (
-                      <Cloud size={13} className="text-accent" />
-                    )}
-                    {p.name}
-                  </span>
-                  <Badge tone={local ? "low" : "accent"}>
-                    {local ? "local" : "cloud"}
-                  </Badge>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {p.models.length === 0 ? (
-                    <span className="text-[11px] text-muted">no models</span>
-                  ) : (
-                    p.models.map((m) => (
-                      <Badge key={m} tone={isLocal(m) ? "low" : "muted"}>
-                        {m}
-                      </Badge>
-                    ))
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
-      </CardBody>
-    </Card>
   );
 }

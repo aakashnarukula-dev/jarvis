@@ -748,11 +748,17 @@ def models_get() -> dict:
                        ["debug", "architect", "plan", "refactor", "design",
                         "complex", "why"])
     routing.setdefault("long_input_threshold", 800)
+    from jarvis import models_catalog
     return {
         "cheap": cfg.cheap_model,
         "strong": cfg.strong_model,
         "providers": _providers(),
         "routing": routing,
+        # Full curated picker catalog (flat; the frontend groups by provider),
+        # each entry carrying a live key_present flag.
+        "catalog": models_catalog.entries_with_status(),
+        # Quick {KEY_ENV: present} map for provider key-status badges.
+        "keys": models_catalog.keys_status(),
     }
 
 
@@ -761,9 +767,28 @@ def models_set(body: dict) -> dict:
     """Override cheap/strong model + routing for the running server.
 
     Persists to a desktop override file and updates the live Config so the next
-    chat uses the new models without a restart. Does not edit core config.py."""
+    chat uses the new models without a restart. Does not edit core config.py.
+
+    Before applying, each chosen model is checked for a required API key. If a
+    model needs a key that isn't present, NO model is switched and the handler
+    returns {"ok": false, "needs_key, provider, model"} (HTTP 200) so the UI can
+    prompt for the key inline. Local Ollama models need no key and switch freely."""
+    from jarvis import models_catalog
+
     cfg = _config()
     body = body or {}
+
+    # Gate: any chosen model whose key is missing blocks the whole update.
+    for chosen in (body.get("cheap"), body.get("strong")):
+        if not chosen:
+            continue
+        key_env = models_catalog.requires_key(chosen)
+        if key_env and not models_catalog.key_present(key_env):
+            provider = next((e["provider"] for e in models_catalog.CATALOG
+                             if e["id"] == chosen), "")
+            return {"ok": False, "needs_key": key_env,
+                    "provider": provider, "model": chosen}
+
     state = _read_state(_MODEL_OVERRIDE_PATH)
     if body.get("cheap"):
         cfg.cheap_model = body["cheap"]

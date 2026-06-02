@@ -401,6 +401,61 @@ def test_models_set_persists(client):
     assert body["strong"] == "m-strong"
 
 
+@pytest.fixture
+def no_keys(monkeypatch, tmp_path):
+    """Isolate the catalog key-presence resolution: no proprietary keys in env,
+    and an empty Keychain names index so nothing leaks from the real machine."""
+    import jarvis.secrets as secrets_mod
+
+    for env in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
+                "XAI_API_KEY", "DEEPSEEK_API_KEY", "MISTRAL_API_KEY",
+                "OLLAMA_API_KEY"):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setattr(secrets_mod.config, "HOME", tmp_path, raising=True)
+
+
+def test_models_get_includes_catalog_with_key_status(client, no_keys):
+    body = client.get("/api/models").json()
+    assert "catalog" in body and isinstance(body["catalog"], list)
+    assert "keys" in body and isinstance(body["keys"], dict)
+    cat = body["catalog"]
+    # every entry carries the picker fields + a live key_present flag
+    fields = {"id", "label", "provider", "key_env", "local", "note", "key_present"}
+    assert all(fields <= set(e) for e in cat)
+    by_id = {e["id"]: e for e in cat}
+    # local Ollama needs no key -> always present; proprietary w/o key -> absent
+    assert by_id["ollama_chat/llama3.2"]["key_present"] is True
+    assert by_id["gemini/gemini-2.5-flash"]["key_present"] is False
+    assert body["keys"]["GEMINI_API_KEY"] is False
+
+
+def test_models_set_keyless_proprietary_returns_needs_key(client, no_keys):
+    out = client.post("/api/models", json={"strong": "gemini/gemini-2.5-flash"})
+    assert out.status_code == 200
+    assert out.json() == {
+        "ok": False,
+        "needs_key": "GEMINI_API_KEY",
+        "provider": "Google Gemini",
+        "model": "gemini/gemini-2.5-flash",
+    }
+    # the gated model must NOT have been applied
+    assert client.get("/api/models").json()["strong"] != "gemini/gemini-2.5-flash"
+
+
+def test_models_set_ollama_local_switches_without_key(client, no_keys):
+    out = client.post("/api/models", json={"cheap": "ollama_chat/qwen2.5"})
+    assert out.json() == {"ok": True}
+    assert client.get("/api/models").json()["cheap"] == "ollama_chat/qwen2.5"
+
+
+def test_models_set_applies_after_key_present(client, no_keys, monkeypatch):
+    # with the key present in env, the proprietary model switches cleanly
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-test")
+    out = client.post("/api/models", json={"strong": "gemini/gemini-2.5-flash"})
+    assert out.json() == {"ok": True}
+    assert client.get("/api/models").json()["strong"] == "gemini/gemini-2.5-flash"
+
+
 # --------------------------------------------------------------------------- #
 # Cost                                                                          #
 # --------------------------------------------------------------------------- #

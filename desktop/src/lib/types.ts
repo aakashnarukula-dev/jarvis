@@ -180,16 +180,35 @@ export interface ModelProvider {
 export interface ModelRouting {
   [key: string]: unknown;
 }
+// One curated picker entry from jarvis/models_catalog.py.
+export interface CatalogModel {
+  id: string;
+  label: string;
+  provider: string;
+  key_env: string | null; // null = local, no key needed
+  local: boolean;
+  note: string;
+  key_present: boolean;
+}
 export interface ModelsConfig {
   cheap: string;
   strong: string;
   providers: ModelProvider[];
   routing: ModelRouting;
+  catalog: CatalogModel[];
+  keys: Record<string, boolean>; // { KEY_ENV: present }
 }
 export interface UpdateModelsRequest {
   cheap?: string;
   strong?: string;
   routing?: ModelRouting;
+}
+// POST /api/models result: success, or a needs_key prompt for an inline API key.
+export interface ModelsUpdateResult {
+  ok: boolean;
+  needs_key?: string;
+  provider?: string;
+  model?: string;
 }
 
 // GET /api/cost
