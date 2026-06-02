@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 
 W, H = 150, 46
 PILL_W, PILL_H = 138, 34
@@ -196,13 +197,63 @@ def run(daemon) -> None:
         0.05, view, "tick:", None, True)
 
     def wake():
-        try:
-            from jarvis.voice.wakeword import WakeWord
+        # Hands-free listening. If a USB mic is connected we run a continuous VAD
+        # loop (no wake word: "if my USB mic is connected it means I want to
+        # speak") which also gives us barge-in. Otherwise we fall back to the
+        # "Hey Jarvis" wake word. We re-check USB presence every few seconds so
+        # plugging the mic in switches modes live; whichever listener is active
+        # is stopped and the other started.
+        from jarvis.voice import vad
+        from jarvis.voice.wakeword import WakeWord
+
+        active = None  # ("vad", VadListener) | ("wake", WakeWord)
+
+        def stop_active():
+            nonlocal active
+            if active is None:
+                return
+            try:
+                active[1].stop()
+            except Exception:
+                pass
+            active = None
+
+        def start_vad():
+            nonlocal active
+            listener = vad.VadListener()
+
+            def _loop():
+                try:
+                    listener.run(daemon)
+                except Exception:
+                    pass
+            threading.Thread(target=_loop, daemon=True).start()
+            active = ("vad", listener)
+
+        def start_wake():
+            nonlocal active
             w = WakeWord()
-            if w.available():
-                w.listen(lambda: daemon.listen())
-        except Exception:
-            pass
+            if not w.available():
+                return
+
+            def _loop():
+                try:
+                    w.listen(lambda: daemon.listen())
+                except Exception:
+                    pass
+            threading.Thread(target=_loop, daemon=True).start()
+            active = ("wake", w)
+
+        while True:
+            try:
+                want = "vad" if vad.usb_mic_present() else "wake"
+            except Exception:
+                want = "wake"
+            if active is None or active[0] != want:
+                stop_active()
+                time.sleep(0.3)  # let the old listener drop the mic
+                (start_vad if want == "vad" else start_wake)()
+            time.sleep(3.0)
 
     def watch_trigger():
         # the Desktop backend asks for a listen via this file; we own the mic

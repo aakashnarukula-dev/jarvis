@@ -1,0 +1,282 @@
+"""Continuous voice-activity-detection (VAD) listener for hands-free, wake-word-
+free operation.
+
+Premise (the user's words): *"if my USB mic is connected it means I want to
+speak."* So when a USB input device is present we skip the "Hey Jarvis" wake
+word entirely and just listen: a continuous VAD loop watches the mic, detects
+speech onset (RMS sustained above a floor), records the utterance until ~1 s of
+trailing silence, transcribes it and hands it to ``daemon.handle_utterance``.
+
+The same loop also gives us **barge-in**: while Jarvis is speaking (``say``
+running) we keep reading the mic at a *higher* RMS threshold (to avoid Jarvis's
+own audio leaking back in as a false trigger). If the user starts talking we
+``tts.stop()`` immediately and capture the new utterance — so you can correct or
+redirect mid-sentence.
+
+Mic ownership: the VAD loop holds ``mic.mic_lock`` while it owns the device and
+honours ``mic.mic_preempt`` so the pill-click / listen-trigger paths (which use
+``mic.record_until_silence``) can borrow the device. When the loop sees
+``mic_preempt`` set it drops its stream, waits, and re-opens once the borrower
+is done — exactly like the wake-word loop does.
+
+This module touches numpy / sounddevice only at call time, so importing it stays
+cheap and keeps ``import jarvis.voice.vad`` clean in environments without audio
+deps.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+from jarvis.voice import mic
+from jarvis.voice.hud import HUDState
+
+# Frame size for the VAD monitor loop. ~32 ms at 16 kHz; we capture at the
+# device's native rate (e.g. 48 kHz) so the actual block scales with that.
+_FRAME_SECONDS = 0.032
+
+# RMS thresholds (on a -1..1 float32 AC signal, DC removed). A close-talking USB
+# mic puts speech well above these; ambient room tone sits below.
+#   _ONSET     – idle -> "the user started talking".
+#   _BARGE_IN  – while Jarvis is speaking; higher so its own audio (echo on the
+#                mic) doesn't self-trigger. A close-talking mic minimises echo,
+#                so this can stay only moderately above the onset floor.
+_ONSET = 0.018
+_BARGE_IN = 0.060
+
+# Speech must stay above the threshold for this long before we treat it as a
+# real onset (debounces a single click/pop). ~200–300 ms per the spec.
+_ONSET_HANG = 0.24
+
+# How long the device-presence cache is trusted before re-querying sounddevice.
+_PRESENCE_TTL = 3.0
+
+_presence_cache: tuple[float, bool] | None = None
+
+
+def usb_mic_present(force: bool = False) -> bool:
+    """True if a USB input device is connected.
+
+    Honours ``JARVIS_ALWAYS_LISTEN`` as an override (truthy => always-listen even
+    without USB; "0"/"false"/"no"/"off" => never, i.e. force the wake word). When
+    unset, the answer is "is there a sounddevice input whose name contains 'USB'".
+
+    Result is cached for a few seconds so a polling caller doesn't hammer
+    CoreAudio; pass ``force=True`` to bypass the cache.
+    """
+    override = os.environ.get("JARVIS_ALWAYS_LISTEN")
+    if override is not None:
+        return override.strip().lower() not in ("", "0", "false", "no", "off")
+
+    global _presence_cache
+    now = time.monotonic()
+    if not force and _presence_cache is not None and now - _presence_cache[0] < _PRESENCE_TTL:
+        return _presence_cache[1]
+
+    present = _query_usb_present()
+    _presence_cache = (now, present)
+    return present
+
+
+def _query_usb_present() -> bool:
+    """Ask sounddevice whether any input device's name contains 'USB'."""
+    try:
+        import sounddevice as sd
+    except Exception:
+        return False
+    try:
+        devices = sd.query_devices()
+    except Exception:
+        return False
+    for dev in devices:
+        try:
+            if int(dev.get("max_input_channels", 0)) <= 0:
+                continue
+            if "usb" in str(dev.get("name", "")).lower():
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def is_speech(rms: float, *, speaking: bool = False) -> bool:
+    """Is this frame's RMS loud enough to count as speech?
+
+    ``speaking=True`` raises the bar to the barge-in threshold so Jarvis's own
+    TTS audio bleeding into the mic doesn't trigger a false interruption.
+    """
+    return rms >= (_BARGE_IN if speaking else _ONSET)
+
+
+class VadListener:
+    """Continuous VAD loop: speech onset -> record utterance -> handle it.
+
+    Owns the mic via ``mic.mic_lock`` and yields it on ``mic.mic_preempt`` so the
+    pill-click / listen-trigger paths can borrow the device. Runs ``handle_utterance``
+    on a worker thread so the loop can keep monitoring for barge-in while Jarvis
+    speaks.
+    """
+
+    def __init__(
+        self,
+        onset_threshold: float = _ONSET,
+        bargein_threshold: float = _BARGE_IN,
+        onset_hang: float = _ONSET_HANG,
+        silence_seconds: float = 1.0,
+        max_seconds: float = 15.0,
+    ) -> None:
+        self.onset_threshold = onset_threshold
+        self.bargein_threshold = bargein_threshold
+        self.onset_hang = onset_hang
+        self.silence_seconds = silence_seconds
+        self.max_seconds = max_seconds
+        self._stop = False
+        self._worker: threading.Thread | None = None
+
+    def stop(self) -> None:
+        self._stop = True
+
+    # -- helpers --------------------------------------------------------------
+
+    @staticmethod
+    def _rms(frame) -> float:
+        """AC RMS of an int16 frame, normalised to -1..1 (DC offset removed —
+        cheap USB ADCs report a constant offset that raw RMS would read as
+        signal)."""
+        import numpy as np
+
+        if frame.size == 0:
+            return 0.0
+        f = frame.astype(np.float32) / 32768.0
+        f = f - float(np.mean(f))
+        return float(np.sqrt(np.mean(f ** 2)))
+
+    def _speaking(self, daemon) -> bool:
+        try:
+            return daemon.hud.state is HUDState.SPEAKING
+        except Exception:
+            return False
+
+    # -- main loop ------------------------------------------------------------
+
+    def run(self, daemon, stop: "threading.Event | None" = None) -> None:
+        """Block-run the VAD loop. ``stop`` is an optional ``threading.Event``;
+        ``self.stop()`` also ends it."""
+        if not mic.available():
+            raise RuntimeError(
+                "install sounddevice for mic capture:  pip install sounddevice")
+        import numpy as np
+        import sounddevice as sd
+
+        device = mic.input_device()
+        src = mic.device_samplerate(device)
+        block = max(1, int(src * _FRAME_SECONDS))
+        step = block / float(src)  # seconds of audio per frame actually read
+
+        print("[vad] usb mic present", flush=True)
+        self._stop = False
+        backoff = 1.0
+
+        def stopping() -> bool:
+            return self._stop or (stop is not None and stop.is_set())
+
+        while not stopping():
+            # A manual capture (pill click / listen trigger) wants the device.
+            if mic.mic_preempt.is_set():
+                time.sleep(0.1)
+                continue
+            try:
+                with mic.mic_lock:
+                    with sd.InputStream(samplerate=src, channels=1, dtype="int16",
+                                        blocksize=block, device=device) as stream:
+                        backoff = 1.0
+                        above = 0.0  # seconds of sustained speech so far
+                        while not stopping() and not mic.mic_preempt.is_set():
+                            data, _ = stream.read(block)
+                            frame = np.asarray(data[:, 0], dtype=np.int16)
+                            rms = self._rms(frame)
+                            speaking = self._speaking(daemon)
+
+                            if not is_speech(rms, speaking=speaking):
+                                above = 0.0
+                                continue
+                            above += step
+                            if above < self.onset_hang:
+                                continue
+
+                            # Confirmed onset.
+                            if speaking:
+                                print("[vad] barge-in (stopped speaking)", flush=True)
+                                try:
+                                    daemon.tts.stop()
+                                except Exception:
+                                    pass
+                            print(f"[vad] speech onset rms={rms:.3f}", flush=True)
+                            # We hold mic_lock here; capture the utterance on this
+                            # same stream so we don't drop the leading syllable to
+                            # a stream re-open, then hand it off.
+                            self._capture_and_handle(daemon, stream, src, block, step,
+                                                     leading=frame)
+                            above = 0.0
+            except Exception:
+                # Mic blocked / device vanished: back off instead of spinning a
+                # flood of CoreAudio errors, then retry. Re-check USB presence —
+                # if the mic was unplugged the caller will switch us off.
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 30.0)
+                continue
+
+    def _capture_and_handle(self, daemon, stream, src, block, step, leading) -> None:
+        """Record the rest of the utterance on the already-open ``stream`` until
+        ~``silence_seconds`` of quiet, transcribe, then handle it end-to-end.
+
+        Runs the think+speak step on a worker thread so the surrounding VAD loop
+        regains the mic immediately and can barge in on the reply."""
+        import numpy as np
+
+        daemon.hud.set_state(HUDState.LISTENING)
+        chunks = [leading.astype(np.float32) / 32768.0]
+        silent = 0.0
+        elapsed = 0.0
+        while elapsed < self.max_seconds:
+            data, _ = stream.read(block)
+            frame = np.asarray(data[:, 0], dtype=np.int16)
+            rms = self._rms(frame)
+            chunks.append(frame.astype(np.float32) / 32768.0)
+            try:
+                daemon.hud.set_amplitude(min(1.0, rms * 3.5))
+            except Exception:
+                pass
+            if rms > self.onset_threshold:
+                silent = 0.0
+            else:
+                silent += step
+                if silent >= self.silence_seconds:
+                    break
+            elapsed += step
+
+        audio16 = mic.resample_to_16k(np.concatenate(chunks), src)
+        try:
+            text = daemon.stt.transcribe(audio16)
+        except Exception:
+            text = ""
+        print(f"[vad] heard: {text!r}", flush=True)
+        if not text:
+            try:
+                daemon.hud.set_state(HUDState.IDLE)
+            except Exception:
+                pass
+            return
+
+        # Hand off the think+speak step. We DON'T join it: returning lets the VAD
+        # loop reclaim the mic so it can barge in on the spoken reply.
+        def _handle() -> None:
+            try:
+                daemon.handle_utterance(text)
+            except Exception:
+                pass
+
+        self._worker = threading.Thread(target=_handle, daemon=True)
+        self._worker.start()
