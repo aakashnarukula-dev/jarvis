@@ -114,7 +114,7 @@ def test_stt_transcribe_returns_text(monkeypatch):
     import sys
     import types
     fake = types.SimpleNamespace(
-        transcribe=lambda audio, path_or_hf_repo=None: {"text": "  hello jarvis  "})
+        transcribe=lambda audio, path_or_hf_repo=None, **kw: {"text": "  hello jarvis  "})
     monkeypatch.setitem(sys.modules, "mlx_whisper", fake)
     stt = STT()
     monkeypatch.setattr(stt, "available", lambda: True)
@@ -127,7 +127,7 @@ def test_stt_transcribe_skips_empty_audio(monkeypatch):
     import types
     called = {"n": 0}
 
-    def _t(audio, path_or_hf_repo=None):
+    def _t(audio, path_or_hf_repo=None, **kw):
         called["n"] += 1
         return {"text": "should not run"}
 

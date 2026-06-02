@@ -33,10 +33,42 @@ class STT:
         arr = np.ascontiguousarray(np.asarray(audio, dtype=np.float32))
         if arr.size < 1600:  # < 0.1 s at 16 kHz -> nothing was said
             return ""
-        if not np.all(np.isfinite(arr)) or float(np.max(np.abs(arr))) < 1e-4:
+        peak = float(np.max(np.abs(arr))) if arr.size else 0.0
+        # Too quiet = silence/room noise. Whisper hallucinates a repeated token
+        # ("qake qake qake…") on such audio, so don't even run it.
+        if not np.all(np.isfinite(arr)) or peak < 0.012:
             return ""
-        result = mlx_whisper.transcribe(arr, path_or_hf_repo=self.model)
-        return (result.get("text") or "").strip()
+        result = mlx_whisper.transcribe(
+            arr, path_or_hf_repo=self.model,
+            temperature=0.0,
+            condition_on_previous_text=False,   # stop the repetition loops
+            compression_ratio_threshold=2.2,    # drop low-entropy hallucinations
+            logprob_threshold=-1.0,
+            no_speech_threshold=0.6,
+        )
+        text = (result.get("text") or "").strip()
+        return "" if _is_hallucination(text) else text
+
+
+def _is_hallucination(text: str) -> bool:
+    """Whisper repeats a token when fed silence/noise: "qake qake qake…" (word
+    loop) or "akeakeake…" (char loop). Reject those so they never reach the
+    agent or memory."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    words = t.split()
+    if len(words) >= 6:
+        from collections import Counter
+        if Counter(words).most_common(1)[0][1] / len(words) > 0.5:
+            return True
+    compact = t.replace(" ", "")
+    if len(compact) >= 16:  # a short unit tiled to fill the string
+        for n in range(1, 6):
+            unit = compact[:n]
+            if unit and compact.startswith(unit * (len(compact) // n)):
+                return True
+    return False
 
 
 def _load_wav(path: str):

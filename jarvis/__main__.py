@@ -5,25 +5,17 @@ import sys
 
 def _voice_model(cfg) -> str:
     """Pick a voice model that RELIABLY calls tools (open apps, send messages).
-    llama3.2 is fast but botches tool calls. Preference order:
+    Preference:
     1) Gemini Flash if a key is set — fast AND excellent at tool use,
-    2) a capable local tool-caller (fast + private),
-    3) the free Ollama Cloud model,
-    4) the configured cheap model."""
+    2) the free Ollama Cloud model (gpt-oss:120b) — correct tool calls, ~5s,
+    3) the configured cheap model as a last resort.
+    Small local 7-8B models (llama3.2, qwen2.5) are excluded: they either botch
+    tool selection or are far too slow (qwen2.5 took ~400s in testing)."""
     import os
-    import subprocess
     if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
         return "gemini/gemini-2.5-flash"
-    try:
-        out = subprocess.run(["ollama", "list"], capture_output=True,
-                             text=True, timeout=5).stdout
-    except Exception:
-        out = ""
-    for m in ("qwen2.5", "qwen3", "llama3.3", "llama3.1"):
-        if m in out:
-            return f"ollama_chat/{m}"
     if cfg.strong_model and "cloud" in cfg.strong_model:
-        return cfg.strong_model  # free Ollama Cloud model — strong at tool use
+        return cfg.strong_model
     return cfg.cheap_model
 
 
