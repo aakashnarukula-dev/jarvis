@@ -287,3 +287,15 @@ export interface HubInstallResult {
   installed: boolean;
   error?: string;
 }
+
+// ── Screenshots (ScreenshotX integration) ───────────────────────────────────
+export interface Screenshot {
+  name: string;
+  ts: number;
+  size: number;
+}
+export interface ScreenshotsResult {
+  dir: string;
+  installed: boolean;
+  items: Screenshot[];
+}

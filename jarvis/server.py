@@ -51,6 +51,11 @@ try:
     app.include_router(_skillhub.router)
 except Exception:
     pass
+try:
+    from jarvis import screenshots as _screenshots
+    app.include_router(_screenshots.router)
+except Exception:
+    pass
 
 _START_TS = time.time()
 

@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import {
   Bot,
   CalendarClock,
+  Camera,
   Cpu,
   LayoutDashboard,
   MessageSquare,
@@ -21,6 +22,7 @@ import Skills from "./Skills";
 import SkillHub from "./SkillHub";
 import Memory from "./Memory";
 import Tools from "./Tools";
+import Screenshots from "./Screenshots";
 import Messaging from "./Messaging";
 import Contacts from "./Contacts";
 import Schedule from "./Schedule";
@@ -42,6 +44,7 @@ export const PANELS: PanelDef[] = [
   { id: "skillhub", label: "Skill Hub", icon: Store, component: SkillHub },
   { id: "memory", label: "Memory", icon: Brain, component: Memory },
   { id: "tools", label: "Tools", icon: Wrench, component: Tools },
+  { id: "screenshots", label: "Screenshots", icon: Camera, component: Screenshots },
   { id: "messaging", label: "Messaging", icon: MessageSquare, component: Messaging },
   { id: "contacts", label: "Contacts", icon: Users, component: Contacts },
   { id: "schedule", label: "Schedule", icon: CalendarClock, component: Schedule },

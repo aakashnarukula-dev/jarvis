@@ -21,6 +21,7 @@ import type {
   Ok,
   ScheduleJob,
   ScheduleToggleResult,
+  ScreenshotsResult,
   SecretsList,
   SetCanvasRequest,
   Skill,
@@ -177,6 +178,16 @@ export const installSkill = (id: string) =>
     method: "POST",
     json: { id },
   });
+
+// ── Screenshots (ScreenshotX) ───────────────────────────────────────────────
+export const getScreenshots = () => request<ScreenshotsResult>("/screenshots");
+export const openScreenshotX = () =>
+  request<{ ok: boolean; installed: boolean }>("/screenshots/open", {
+    method: "POST",
+  });
+/** Absolute URL for an <img src> — works in dev (proxy) and packaged (direct). */
+export const screenshotFileUrl = (name: string) =>
+  `${BASE}/screenshots/file?name=${encodeURIComponent(name)}`;
 
 // ── SSE helpers ───────────────────────────────────────────────────────────
 

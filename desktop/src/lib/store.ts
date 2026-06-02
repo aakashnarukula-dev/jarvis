@@ -8,6 +8,7 @@ export type PanelId =
   | "skillhub"
   | "memory"
   | "tools"
+  | "screenshots"
   | "messaging"
   | "contacts"
   | "schedule"
