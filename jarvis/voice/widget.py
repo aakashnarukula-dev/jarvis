@@ -41,10 +41,43 @@ class VoiceWidget:
         self.window = webview.create_window(
             "Jarvis", url="file://" + live_overlay_html_path(), js_api=self,
             width=300, height=96, x=x, y=y, frameless=True, easy_drag=True,
-            on_top=True, transparent=True, background_color="#000000",
-            resizable=False,
+            on_top=True, transparent=True, resizable=False,
         )
         webview.start(self._on_start)
+
+    def _make_transparent(self) -> None:
+        """Force the native NSWindow + every WKWebView fully transparent —
+        pywebview's `transparent` flag alone leaves a black box on recent macOS."""
+        try:
+            import WebKit
+            from AppKit import NSApp, NSColor
+
+            def clear_webview(view):
+                try:
+                    if isinstance(view, WebKit.WKWebView):
+                        try:
+                            view.setValue_forKey_(False, "drawsBackground")
+                        except Exception:
+                            pass
+                        try:
+                            view.setUnderPageBackgroundColor_(NSColor.clearColor())
+                        except Exception:
+                            pass
+                    for sub in (view.subviews() or []):
+                        clear_webview(sub)
+                except Exception:
+                    pass
+
+            for win in NSApp.windows():
+                try:
+                    win.setOpaque_(False)
+                    win.setBackgroundColor_(NSColor.clearColor())
+                    win.setHasShadow_(False)
+                    clear_webview(win.contentView())
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     @staticmethod
     def _position():
@@ -56,6 +89,16 @@ class VoiceWidget:
             return 600, 60
 
     def _on_start(self) -> None:
+        # AppKit mutations must run on the main thread; schedule a few retries in
+        # case the WKWebView attaches to the window hierarchy a beat late.
+        def schedule():
+            try:
+                from PyObjCTools import AppHelper
+                AppHelper.callAfter(self._make_transparent)
+            except Exception:
+                self._make_transparent()
+        for delay in (0.3, 0.9, 1.8):
+            threading.Timer(delay, schedule).start()
         threading.Thread(target=self._push_loop, daemon=True).start()
         threading.Thread(target=self._wake_loop, daemon=True).start()
 
