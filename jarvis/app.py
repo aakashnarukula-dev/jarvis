@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from jarvis.agent import Agent
 from jarvis.config import HOME, Config
+from jarvis.curator import SkillUsage
 from jarvis.embeddings import Embedder
 from jarvis.fastpath import MacroCache
 from jarvis.learning import Reflection
@@ -206,5 +207,6 @@ def build_agent(config: Config | None = None, auto_approve: bool = False, *,
         perception=perception,
         preferences=preferences,
         usermodel=UserModel(config, router),
+        skill_usage=SkillUsage(),
         learn=learn,
     )

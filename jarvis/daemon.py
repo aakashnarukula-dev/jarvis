@@ -58,7 +58,40 @@ class ProactiveDaemon:
             return float(_INTERVAL_ALIASES[alias])
         raise ValueError(f"job {job.get('name')!r} has no interval")
 
+    def _consolidate_job(self) -> None:
+        try:
+            from jarvis.consolidate import Consolidator
+            from jarvis.memory import Memory
+            from jarvis.router import ModelRouter
+            from jarvis.usermodel import UserModel
+            router = ModelRouter(self.config)
+            rep = Consolidator(self.config, router, Memory(self.config),
+                               usermodel=UserModel(self.config, router)).run()
+            self._append_log(f"self:consolidate: {rep}")
+        except Exception as exc:
+            self._append_log(f"self:consolidate: ERROR {exc!r}")
+
+    def _curate_job(self) -> None:
+        try:
+            from jarvis.curator import Curator, SkillUsage
+            rep = Curator(self.config, SkillUsage()).run(now_ts=time.time())
+            self._append_log(f"self:curate: {rep}")
+        except Exception as exc:
+            self._append_log(f"self:curate: ERROR {exc!r}")
+
+    def register_self_refine(self, consolidate_s: float = 3600,
+                             curate_s: float = 86400, now: float | None = None) -> None:
+        """Built-in Hermes-style self-refinement: distil sessions into durable
+        memory (hourly) and age/curate skills (daily). First run is one interval
+        out so it doesn't consolidate an empty memory at startup."""
+        now = time.time() if now is None else now
+        self.scheduler.add_job("self:consolidate", consolidate_s,
+                               self._consolidate_job, first_run_ts=now + consolidate_s)
+        self.scheduler.add_job("self:curate", curate_s,
+                               self._curate_job, first_run_ts=now + curate_s)
+
     def load(self) -> int:
+        self.register_self_refine()
         if not self.schedule_path.exists():
             return 0
         try:

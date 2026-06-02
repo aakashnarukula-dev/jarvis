@@ -92,7 +92,8 @@ def main() -> None:
         from jarvis.daemon import ProactiveDaemon
         d = ProactiveDaemon()
         n = d.load()
-        print(f"proactive daemon: {n} scheduled job(s). ticking every 5s, Ctrl-C to stop.")
+        print(f"proactive daemon: {n} user job(s) + self-refine "
+              "(consolidate hourly, curate daily). ticking every 5s, Ctrl-C to stop.")
         try:
             d.run_forever()
         except KeyboardInterrupt:

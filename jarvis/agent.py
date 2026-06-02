@@ -44,7 +44,7 @@ class Agent:
                  safety: SafetyGate, memory: Memory, max_steps: int = 12,
                  on_event=None, *, reflection=None, skills=None, macro=None,
                  perception=None, preferences=None, approver=None, usermodel=None,
-                 learn: bool = False, fast_path: bool = True,
+                 skill_usage=None, learn: bool = False, fast_path: bool = True,
                  replay_macros: bool = True) -> None:
         self.config = config
         self.router = router
@@ -60,6 +60,7 @@ class Agent:
         self.preferences = preferences  # preferences.Preferences (decide/learn gate)
         self.approver = approver        # optional Callable[[str], str] for ASK prompts (TUI)
         self.usermodel = usermodel      # usermodel.UserModel (Honcho-style user card)
+        self.skill_usage = skill_usage  # curator.SkillUsage (telemetry for the curator)
         self.learn = learn
         self.fast_path = fast_path
         self.replay_macros = replay_macros
@@ -112,6 +113,13 @@ class Agent:
                     msgs.append({"role": "system",
                                  "content": "Learned skills you can reuse:\n- "
                                             + "\n- ".join(lines)})
+                    if self.skill_usage is not None:
+                        import time as _t
+                        for s in rel:
+                            try:
+                                self.skill_usage.record_view(s["name"], _t.time())
+                            except Exception:
+                                pass
             except Exception:
                 pass
 
