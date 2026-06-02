@@ -24,10 +24,18 @@ class STT:
         if not self.available():
             raise RuntimeError(_HINT)
         import mlx_whisper
+        import numpy as np
 
         if isinstance(audio, str):
             audio = _load_wav(audio)
-        result = mlx_whisper.transcribe(audio, path_or_hf_repo=self.model)
+        # Guard MLX: an empty / too-short / non-finite buffer (what a blocked or
+        # silent mic yields) builds a degenerate graph that segfaults libmlx.
+        arr = np.ascontiguousarray(np.asarray(audio, dtype=np.float32))
+        if arr.size < 1600:  # < 0.1 s at 16 kHz -> nothing was said
+            return ""
+        if not np.all(np.isfinite(arr)) or float(np.max(np.abs(arr))) < 1e-4:
+            return ""
+        result = mlx_whisper.transcribe(arr, path_or_hf_repo=self.model)
         return (result.get("text") or "").strip()
 
 

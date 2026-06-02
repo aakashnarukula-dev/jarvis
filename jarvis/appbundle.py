@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import jarvis
 
 APP_DIR = Path.home() / "Applications"
 APP = APP_DIR / "Jarvis.app"
+_BUNDLE_ID = "com.jarvis.app"
 _REPO = Path(jarvis.__file__).resolve().parent.parent
 
 _INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
@@ -58,6 +60,27 @@ def executable_path(dest: Path | None = None) -> Path:
     return (dest or APP) / "Contents" / "MacOS" / "Jarvis"
 
 
+def codesign(app: Path | None = None) -> bool:
+    """Ad-hoc re-sign the bundle + interpreter with our OWN identifier.
+
+    The copied framework binary is signed as ``org.python.python``; macOS keys
+    the Microphone permission on that code-sign identifier, so it lists Jarvis as
+    "python3.13". Re-signing the executable with ``com.jarvis.app`` makes TCC show
+    a single clean "Jarvis" entry (Accessibility AND Microphone). Ad-hoc (``-``);
+    returns False if codesign is unavailable rather than failing the build."""
+    app = app or APP
+    exe = executable_path(app)
+    try:
+        for target in (exe, app):  # binary first, then the bundle wrapper
+            subprocess.run(
+                ["codesign", "--force", "--sign", "-", "--identifier", _BUNDLE_ID,
+                 "--timestamp=none", str(target)],
+                check=True, capture_output=True)
+        return True
+    except Exception:
+        return False
+
+
 def build_app(command: str = "voice", dest: Path | None = None) -> Path:
     app = dest or APP
     macos = app / "Contents" / "MacOS"
@@ -66,6 +89,7 @@ def build_app(command: str = "voice", dest: Path | None = None) -> Path:
     exe = executable_path(app)
     shutil.copy2(_gui_python(), exe)  # the interpreter, named "Jarvis", inside the bundle
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+    codesign(app)  # so TCC attributes mic/AX to "Jarvis", not "python3.13"
     return app
 
 
