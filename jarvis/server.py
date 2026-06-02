@@ -69,14 +69,24 @@ def _config() -> Config:
     global _CONFIG
     if _CONFIG is None:
         _CONFIG = Config()
-        # restore the last models the user picked (persisted by POST /api/models)
-        # so the choice survives closing/reopening the GUI.
+        free_cheap, free_strong = _CONFIG.cheap_model, _CONFIG.strong_model  # free defaults
+        # restore the last-picked models (persisted by POST /api/models), BUT if a
+        # picked model's API key is missing, fall back to the free default so the
+        # agent keeps working and the Models page shows the fallback (not a dead model).
         try:
+            from jarvis import models_catalog
             saved = _read_state(_MODEL_OVERRIDE_PATH)
-            if saved.get("cheap"):
-                _CONFIG.cheap_model = saved["cheap"]
-            if saved.get("strong"):
-                _CONFIG.strong_model = saved["strong"]
+
+            def effective(picked: str, fallback: str) -> str:
+                if not picked:
+                    return fallback
+                kev = models_catalog.requires_key(picked)
+                if kev and not models_catalog.key_present(kev):
+                    return fallback  # selected model's key is gone
+                return picked
+
+            _CONFIG.cheap_model = effective(saved.get("cheap"), free_cheap)
+            _CONFIG.strong_model = effective(saved.get("strong"), free_strong)
         except Exception:
             pass
     return _CONFIG
@@ -883,8 +893,9 @@ def secrets_set(body: dict) -> dict:
     try:
         SecretStore().set(name, value)
         os.environ[name] = value  # live now -> Models 'key set' reflects immediately
-        global _AGENT
+        global _AGENT, _CONFIG
         _AGENT = None  # rebuild agent so it can use the new key
+        _CONFIG = None  # re-resolve model selection (key now present)
         return {"ok": True}
     except Exception:
         return {"ok": False}
@@ -896,8 +907,9 @@ def secrets_delete(name: str) -> dict:
     from jarvis.secrets import SecretStore
 
     os.environ.pop(name, None)  # stop using the key NOW; Models reflects immediately
-    global _AGENT
+    global _AGENT, _CONFIG
     _AGENT = None
+    _CONFIG = None  # re-resolve model selection -> fall back off the keyless model
     try:
         SecretStore().delete(name)
     except Exception:

@@ -43,12 +43,15 @@ _FRAME_SECONDS = 0.032
 #   _BARGE_IN  – while Jarvis is speaking; higher so its own audio (echo on the
 #                mic) doesn't self-trigger. A close-talking mic minimises echo,
 #                so this can stay only moderately above the onset floor.
-_ONSET = 0.018
-_BARGE_IN = 0.060
+# Tuned so it WAITS for real speech: ambient room tone / faint noise (~0.02-0.05)
+# stays below; actual speech into a USB mic is ~0.2-0.5. 0.018 was far too low —
+# it fired on noise and captured near-silence -> whisper hallucinations.
+_ONSET = 0.09
+_BARGE_IN = 0.14
 
 # Speech must stay above the threshold for this long before we treat it as a
-# real onset (debounces a single click/pop). ~200–300 ms per the spec.
-_ONSET_HANG = 0.24
+# real onset (debounces a click/pop or a single noisy frame).
+_ONSET_HANG = 0.28
 
 # How long the device-presence cache is trusted before re-querying sounddevice.
 _PRESENCE_TTL = 3.0
@@ -214,11 +217,6 @@ class VadListener:
                                 except Exception:
                                     pass
                             print(f"[vad] speech onset rms={rms:.3f}", flush=True)
-                            try:
-                                from jarvis.voice import sounds
-                                sounds.play_wake()  # futuristic wake cue
-                            except Exception:
-                                pass
                             # We hold mic_lock here; capture the utterance on this
                             # same stream so we don't drop the leading syllable to
                             # a stream re-open, then hand it off.

@@ -220,6 +220,16 @@ def run(daemon) -> None:
 
         def start_vad():
             nonlocal active
+            # USB mic just became active -> futuristic "I'm awake & listening" cue,
+            # then start capturing AFTER it finishes (so it doesn't pollute the mic).
+            try:
+                from jarvis.voice import sounds
+                sounds.play_wake()
+            except Exception:
+                pass
+            print("[vad] always-listening active (USB mic) — just talk, no wake word",
+                  flush=True)
+            time.sleep(2.2)  # let the activation cue play out before we listen
             listener = vad.VadListener()
 
             def _loop():
@@ -244,9 +254,29 @@ def run(daemon) -> None:
             threading.Thread(target=_loop, daemon=True).start()
             active = ("wake", w)
 
-        while True:
+        def refresh_devices():
+            # PortAudio caches the device list at init, so a USB mic connected
+            # AFTER startup is invisible until re-init. Refresh it while the
+            # active listener releases the mic (via mic_preempt).
+            from jarvis.voice import mic
+            mic.mic_preempt.set()
+            time.sleep(0.2)
             try:
-                want = "vad" if vad.usb_mic_present() else "wake"
+                import sounddevice as sd
+                sd._terminate()
+                sd._initialize()
+            except Exception:
+                pass
+            vad._presence_cache = None  # bust the presence cache
+            mic.mic_preempt.clear()
+
+        while True:
+            # Refresh devices in wake/idle mode so plugging in the USB mic is seen
+            # (in VAD mode we keep the stream uninterrupted).
+            if active is None or active[0] == "wake":
+                refresh_devices()
+            try:
+                want = "vad" if vad.usb_mic_present(force=True) else "wake"
             except Exception:
                 want = "wake"
             if active is None or active[0] != want:
