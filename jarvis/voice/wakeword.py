@@ -20,7 +20,7 @@ class WakeWord:
     touched only at call time so importing this module stays cheap.
     """
 
-    def __init__(self, model_name: str = _MODEL, threshold: float = 0.35) -> None:
+    def __init__(self, model_name: str = _MODEL, threshold: float = 0.3) -> None:
         self.model_name = model_name
         self.threshold = threshold
         self.model = None
@@ -80,7 +80,11 @@ class WakeWord:
                             else:
                                 frame = native
                             scores = model.predict(frame)
+                            top = max(scores.values()) if scores else 0.0
+                            if top > 0.12:  # log near-misses so detection is debuggable
+                                print(f"[wake] score={top:.2f}", flush=True)
                             if any(self._is_wake(s, threshold) for s in scores.values()):
+                                print(f"[wake] DETECTED hey_jarvis ({top:.2f})", flush=True)
                                 detected = True
                                 break
             except Exception:

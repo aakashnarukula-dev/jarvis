@@ -49,10 +49,18 @@ class VoiceDaemon:
             self.tts.stop()
         except Exception:
             pass
+        # audible "I'm listening" cue so you know the wake word registered
+        try:
+            import subprocess
+            subprocess.Popen(["afplay", "/System/Library/Sounds/Tink.aiff"])
+        except Exception:
+            pass
         self.hud.set_state(HUDState.LISTENING)
+        print("[listen] recording…", flush=True)
         audio = mic.record_until_silence(
             on_chunk=lambda rms: self.hud.set_amplitude(min(1.0, rms * 3.5)))
         text = self.stt.transcribe(audio)
+        print(f"[listen] heard: {text!r}", flush=True)
         if not text:
             self.hud.set_state(HUDState.IDLE)
             return ""
