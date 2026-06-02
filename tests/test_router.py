@@ -135,7 +135,7 @@ def test_exception_escalates_then_returns_error_dict(config, monkeypatch):
 
     assert out["tool_calls"] == []
     assert out["model"] == "strong-x"
-    assert out["content"].startswith("[router error]")
+    assert "⚠️" in out["content"]  # friendly degraded message, not a raw traceback
     assert "boom-strong-x" in out["content"]
 
 
@@ -153,7 +153,7 @@ def test_hard_path_failure_does_not_escalate_and_returns_error(config, monkeypat
     # Started on strong; no second cheap->strong escalation.
     assert calls == ["strong-x"]
     assert out["model"] == "strong-x"
-    assert out["content"].startswith("[router error]")
+    assert "⚠️" in out["content"]  # friendly degraded message, not a raw traceback
 
 
 def test_looks_hard_basic_cases():

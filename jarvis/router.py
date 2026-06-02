@@ -85,6 +85,21 @@ def _normalize(resp: Any, model: str) -> dict[str, Any]:
     return {"content": content, "tool_calls": tool_calls, "model": model}
 
 
+def _friendly_error(exc: Exception, model: str) -> str:
+    """A clean message for the user instead of a raw LiteLLM traceback —
+    especially when the active model's API key is missing."""
+    s = str(exc).lower()
+    if any(k in s for k in ("api key", "api_key", "authentication", "auth",
+                            "unauthorized", "401", "invalid_api_key", "no api key",
+                            "permission denied", "credential")):
+        return (f"⚠️ The active AI model (**{model}**) needs an API key to answer "
+                f"this. Add it in the Models panel → Provider keys, or switch to a "
+                f"free local / Ollama-Cloud model. (Simple commands like opening "
+                f"apps still work without a model.)")
+    return (f"⚠️ The AI model (**{model}**) is unavailable right now — check the "
+            f"model selection in the Models panel. ({str(exc)[:100]})")
+
+
 class ModelRouter:
     """Routes chat completions through LiteLLM, picking cheap vs strong model.
 
@@ -110,9 +125,9 @@ class ModelRouter:
                 try:
                     return self._complete(strong, messages, tools)
                 except Exception as e2:  # noqa: BLE001
-                    return {"content": f"[router error] {e2}",
+                    return {"content": _friendly_error(e2, strong),
                             "tool_calls": [], "model": strong}
-            return {"content": f"[router error] {e}",
+            return {"content": _friendly_error(e, model),
                     "tool_calls": [], "model": model}
 
     def _complete(

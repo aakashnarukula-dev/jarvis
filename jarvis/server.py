@@ -875,12 +875,16 @@ def secrets_list() -> dict:
 def secrets_set(body: dict) -> dict:
     from jarvis.secrets import SecretStore
 
+    import os
     name = (body or {}).get("name", "")
     value = (body or {}).get("value", "")
     if not name:
         return {"ok": False}
     try:
         SecretStore().set(name, value)
+        os.environ[name] = value  # live now -> Models 'key set' reflects immediately
+        global _AGENT
+        _AGENT = None  # rebuild agent so it can use the new key
         return {"ok": True}
     except Exception:
         return {"ok": False}
@@ -888,8 +892,12 @@ def secrets_set(body: dict) -> dict:
 
 @app.delete("/api/secrets/{name}")
 def secrets_delete(name: str) -> dict:
+    import os
     from jarvis.secrets import SecretStore
 
+    os.environ.pop(name, None)  # stop using the key NOW; Models reflects immediately
+    global _AGENT
+    _AGENT = None
     try:
         SecretStore().delete(name)
     except Exception:

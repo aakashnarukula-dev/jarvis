@@ -4,7 +4,7 @@ import json
 
 from jarvis.config import Config
 from jarvis.egress import EgressPolicy
-from jarvis.fastpath import LoopGuard, tier_for
+from jarvis.fastpath import LoopGuard, match_command, tier_for
 from jarvis.memory import Memory
 from jarvis.router import ModelRouter
 from jarvis.safety import SafetyGate
@@ -258,6 +258,12 @@ class Agent:
 
     def run(self, user_input: str) -> str:
         self.memory.add_message("user", user_input)
+        # fast path: trivial deterministic commands ("open Notes", "screenshot",
+        # "what time is it") skip the LLM entirely — instant, free, and they work
+        # even when no model API key is set.
+        fp = match_command(user_input)
+        if fp is not None:
+            return self._fastpath(fp)
         if self.macro is not None and self.replay_macros:
             cached = self.macro.get(user_input)
             if cached:
@@ -278,6 +284,24 @@ class Agent:
                     force_hard=True,
                 )
         return reply
+
+    def _fastpath(self, fp: tuple) -> str:
+        """Run a trivial command directly (no model). ``fp`` from match_command."""
+        kind, payload = fp
+        if kind == "reply":
+            self.memory.add_message("assistant", payload)
+            self._emit({"type": "final", "text": payload})
+            return payload
+        name, args = payload
+        self._emit({"type": "tool_call", "name": name, "args": args})
+        out = self._run_tool(name, args)  # still goes through the safety gate
+        blocked = out.startswith(("BLOCKED", "DECLINED"))
+        ok = not (blocked or out.startswith("ERROR"))
+        self._emit({"type": "tool_result", "name": name, "ok": ok,
+                    "blocked": blocked, "output": out})
+        self.memory.add_message("assistant", out)
+        self._emit({"type": "final", "text": out})
+        return out
 
     def _critique(self, user_input: str, reply: str) -> str:
         try:

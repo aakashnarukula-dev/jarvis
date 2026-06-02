@@ -114,3 +114,34 @@ def choose_tier(candidate_tools: list[str]) -> str:
     if not candidate_tools:
         raise ValueError("no candidate tools")
     return min(candidate_tools, key=lambda t: (tier_for(t), candidate_tools.index(t)))
+
+
+# ── deterministic fast-path: trivial commands skip the LLM (instant + free) ──
+import datetime as _dt  # noqa: E402
+
+# A connective clause means the request isn't trivial -> let the LLM handle it
+# (e.g. "open WhatsApp WITH Aakash's chat", "open Notes AND write ...").
+_CONNECTIVES = (" with ", " and ", " then ", " after ", " before ", " also ",
+                " using ", " send ", " message ")
+
+
+def match_command(text: str):
+    """Return ``(kind, payload)`` for a trivial deterministic command, else None.
+    kind ``"tool"`` -> payload ``(tool_name, args)``; kind ``"reply"`` -> str.
+    The agent runs these directly, no model round-trip."""
+    raw = (text or "").strip().rstrip(" .!?")
+    low = raw.lower()
+    if not low or any(c in f" {low} " for c in _CONNECTIVES):
+        return None
+    m = re.match(r"^(?:open|launch|start)\s+(?:the\s+)?(.+?)(?:\s+app)?$", raw, re.I)
+    if m:
+        app = m.group(1).strip()
+        if 1 <= len(app) <= 40:
+            return ("tool", ("open_app", {"app": app}))
+    if re.match(r"^(?:take\s+(?:a\s+)?)?screenshot$", low):
+        return ("tool", ("take_screenshot", {}))
+    if re.match(r"^(?:what(?:'s| is)\s+the\s+time|what\s+time\s+is\s+it)$", low):
+        return ("reply", "It's " + _dt.datetime.now().strftime("%-I:%M %p") + ".")
+    if re.match(r"^what(?:'s| is)\s+(?:the\s+)?date$", low):
+        return ("reply", "Today is " + _dt.datetime.now().strftime("%A, %B %-d, %Y") + ".")
+    return None
