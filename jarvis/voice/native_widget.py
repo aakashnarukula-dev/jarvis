@@ -197,93 +197,36 @@ def run(daemon) -> None:
         0.05, view, "tick:", None, True)
 
     def wake():
-        # Hands-free listening. If a USB mic is connected we run a continuous VAD
-        # loop (no wake word: "if my USB mic is connected it means I want to
-        # speak") which also gives us barge-in. Otherwise we fall back to the
-        # "Hey Jarvis" wake word. We re-check USB presence every few seconds so
-        # plugging the mic in switches modes live; whichever listener is active
-        # is stopped and the other started.
-        from jarvis.voice import vad
-        from jarvis.voice.wakeword import WakeWord
+        # Jarvis is ALWAYS listening (continuous VAD) on whatever mic is the
+        # system default — USB if one is connected, else the built-in MacBook
+        # mic. No wake word, no activation sound. Barge-in is built in.
+        from jarvis.voice import mic, vad
 
-        active = None  # ("vad", VadListener) | ("wake", WakeWord)
+        listener = vad.VadListener()
 
-        def stop_active():
-            nonlocal active
-            if active is None:
-                return
+        def _loop():
             try:
-                active[1].stop()
+                listener.run(daemon)
             except Exception:
                 pass
-            active = None
+        threading.Thread(target=_loop, daemon=True).start()
 
-        def start_vad():
-            nonlocal active
-            # USB mic just became active -> futuristic "I'm awake & listening" cue,
-            # then start capturing AFTER it finishes (so it doesn't pollute the mic).
+        # Follow device changes: PortAudio caches the device list/default at init,
+        # so periodically refresh it (while the listener briefly drops the mic via
+        # mic_preempt) — the VAD loop re-resolves the default on its next reopen,
+        # so plugging the USB mic in/out switches the active mic without a restart.
+        while True:
+            time.sleep(12)
             try:
-                from jarvis.voice import sounds
-                sounds.play_wake()
-            except Exception:
-                pass
-            print("[vad] always-listening active (USB mic) — just talk, no wake word",
-                  flush=True)
-            time.sleep(2.2)  # let the activation cue play out before we listen
-            listener = vad.VadListener()
-
-            def _loop():
-                try:
-                    listener.run(daemon)
-                except Exception:
-                    pass
-            threading.Thread(target=_loop, daemon=True).start()
-            active = ("vad", listener)
-
-        def start_wake():
-            nonlocal active
-            w = WakeWord()
-            if not w.available():
-                return
-
-            def _loop():
-                try:
-                    w.listen(lambda: daemon.listen())
-                except Exception:
-                    pass
-            threading.Thread(target=_loop, daemon=True).start()
-            active = ("wake", w)
-
-        def refresh_devices():
-            # PortAudio caches the device list at init, so a USB mic connected
-            # AFTER startup is invisible until re-init. Refresh it while the
-            # active listener releases the mic (via mic_preempt).
-            from jarvis.voice import mic
-            mic.mic_preempt.set()
-            time.sleep(0.2)
-            try:
+                mic.mic_preempt.set()
+                time.sleep(0.25)
                 import sounddevice as sd
                 sd._terminate()
                 sd._initialize()
             except Exception:
                 pass
-            vad._presence_cache = None  # bust the presence cache
-            mic.mic_preempt.clear()
-
-        while True:
-            # Refresh devices in wake/idle mode so plugging in the USB mic is seen
-            # (in VAD mode we keep the stream uninterrupted).
-            if active is None or active[0] == "wake":
-                refresh_devices()
-            try:
-                want = "vad" if vad.usb_mic_present(force=True) else "wake"
-            except Exception:
-                want = "wake"
-            if active is None or active[0] != want:
-                stop_active()
-                time.sleep(0.3)  # let the old listener drop the mic
-                (start_vad if want == "vad" else start_wake)()
-            time.sleep(3.0)
+            finally:
+                mic.mic_preempt.clear()
 
     def watch_trigger():
         # the Desktop backend asks for a listen via this file; we own the mic

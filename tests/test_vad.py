@@ -83,3 +83,14 @@ def test_run_raises_without_sounddevice(monkeypatch):
     monkeypatch.setattr(vad.mic, "available", lambda: False)
     with pytest.raises(RuntimeError, match="sounddevice"):
         VadListener().run(object())
+
+
+def test_is_wake_phrase():
+    from jarvis.voice.vad import is_wake_phrase, strip_wake_phrase
+    assert is_wake_phrase("wake up jarvis")
+    assert is_wake_phrase("wakeup jarvis")
+    assert is_wake_phrase("jarvis wake up")
+    assert not is_wake_phrase("open notes")
+    assert not is_wake_phrase("hey there")
+    assert strip_wake_phrase("wake up jarvis, open notes") == "open notes"
+    assert strip_wake_phrase("wake up jarvis") == ""

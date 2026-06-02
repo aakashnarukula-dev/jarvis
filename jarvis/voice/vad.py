@@ -113,6 +113,22 @@ def is_speech(rms: float, *, speaking: bool = False) -> bool:
     return rms >= (_BARGE_IN if speaking else _ONSET)
 
 
+def is_wake_phrase(text: str) -> bool:
+    """True if a transcript is the wake phrase 'Wake up Jarvis' (matched loosely
+    so 'wakeup jarvis' / 'jarvis wake up' / 'ok jarvis wake up' all count)."""
+    t = (text or "").lower()
+    return "jarvis" in t and ("wake" in t or "wakeup" in t)
+
+
+def strip_wake_phrase(text: str) -> str:
+    """Drop the wake phrase, returning any trailing command
+    ('Wake up Jarvis, open Notes' -> 'open Notes')."""
+    import re
+    out = re.sub(r"(?i)\b(wake\s*up|wakeup|wake)\b\s*,?\s*jarvis", " ", text or "")
+    out = re.sub(r"(?i)jarvis\s*,?\s*\b(wake\s*up|wakeup|wake)\b", " ", out)
+    return out.strip(" ,.!?")
+
+
 class VadListener:
     """Continuous VAD loop: speech onset -> record utterance -> handle it.
 
@@ -129,14 +145,19 @@ class VadListener:
         onset_hang: float = _ONSET_HANG,
         silence_seconds: float = 1.0,
         max_seconds: float = 15.0,
+        session_timeout: float = 300.0,  # 5 min of no speech -> back to asleep
     ) -> None:
         self.onset_threshold = onset_threshold
         self.bargein_threshold = bargein_threshold
         self.onset_hang = onset_hang
         self.silence_seconds = silence_seconds
         self.max_seconds = max_seconds
+        self.session_timeout = session_timeout
         self._stop = False
         self._worker: threading.Thread | None = None
+        # session state: asleep until "Wake up Jarvis"; then awake until 5 min idle
+        self._awake = False
+        self._last_active = 0.0
 
     def stop(self) -> None:
         self._stop = True
@@ -173,12 +194,7 @@ class VadListener:
         import numpy as np
         import sounddevice as sd
 
-        device = mic.input_device()
-        src = mic.device_samplerate(device)
-        block = max(1, int(src * _FRAME_SECONDS))
-        step = block / float(src)  # seconds of audio per frame actually read
-
-        print("[vad] usb mic present", flush=True)
+        print("[vad] always-listening on the default mic", flush=True)
         self._stop = False
         backoff = 1.0
 
@@ -191,6 +207,12 @@ class VadListener:
                 time.sleep(0.1)
                 continue
             try:
+                # Re-resolve on each (re)open so we always use the ACTIVE mic
+                # (USB if connected, else the built-in) and follow device changes.
+                device = mic.input_device()
+                src = mic.device_samplerate(device)
+                block = max(1, int(src * _FRAME_SECONDS))
+                step = block / float(src)
                 with mic.mic_lock:
                     with sd.InputStream(samplerate=src, channels=1, dtype="int16",
                                         blocksize=block, device=device) as stream:
@@ -201,6 +223,13 @@ class VadListener:
                             frame = np.asarray(data[:, 0], dtype=np.int16)
                             rms = self._rms(frame)
                             speaking = self._speaking(daemon)
+
+                            # auto-sleep: 5 min of no speech since waking -> asleep
+                            if self._awake and not speaking and \
+                                    time.time() - self._last_active > self.session_timeout:
+                                self._awake = False
+                                print("[vad] asleep (5 min idle) — say 'Wake up Jarvis'",
+                                      flush=True)
 
                             if not is_speech(rms, speaking=speaking):
                                 above = 0.0
@@ -266,18 +295,46 @@ class VadListener:
         except Exception:
             text = ""
         print(f"[vad] heard: {text!r}", flush=True)
-        if not text:
+
+        def _idle() -> None:
             try:
                 daemon.hud.set_state(HUDState.IDLE)
             except Exception:
                 pass
+
+        if not text:
+            _idle()
             return
+
+        # Wake-session gating: asleep until "Wake up Jarvis"; then awake (handle
+        # every utterance) until 5 min of silence.
+        if not self._awake:
+            if not is_wake_phrase(text):
+                print("[vad] (asleep) ignored — say 'Wake up Jarvis' to start", flush=True)
+                _idle()
+                return
+            self._awake = True
+            self._last_active = time.time()
+            print("[vad] woke up — listening (auto-sleep after 5 min idle)", flush=True)
+            try:
+                from jarvis.voice import sounds
+                sounds.play_wake()  # futuristic 'awake' cue
+            except Exception:
+                pass
+            to_handle = strip_wake_phrase(text)  # any command after the wake phrase
+            if len(to_handle) < 2:
+                _idle()
+                return  # just woke; wait for the next utterance
+        else:
+            to_handle = text
+
+        self._last_active = time.time()
 
         # Hand off the think+speak step. We DON'T join it: returning lets the VAD
         # loop reclaim the mic so it can barge in on the spoken reply.
         def _handle() -> None:
             try:
-                daemon.handle_utterance(text)
+                daemon.handle_utterance(to_handle)
             except Exception:
                 pass
 
