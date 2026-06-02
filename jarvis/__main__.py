@@ -45,6 +45,12 @@ def main() -> None:
             print(f"TUI needs textual:  pip install -e \".[tui]\"   ({e})")
             from jarvis.repl import main as repl_main
             repl_main()
+    elif cmd == "serve":
+        import os
+        import uvicorn
+        port = int(os.environ.get("JARVIS_SERVE_PORT", "8765"))
+        print(f"Jarvis Desktop backend on http://127.0.0.1:{port} — Ctrl-C to stop.")
+        uvicorn.run("jarvis.server:app", host="127.0.0.1", port=port)
     elif cmd == "dashboard":
         from jarvis.dashboard import run
         run()

@@ -168,5 +168,14 @@ def run(daemon) -> None:
         except Exception:
             pass
 
+    def watch_trigger():
+        # the Desktop backend asks for a listen via this file; we own the mic
+        try:
+            from jarvis.voice import trigger
+            trigger.watch(lambda: daemon.listen())
+        except Exception:
+            pass
+
     threading.Thread(target=wake, daemon=True).start()
+    threading.Thread(target=watch_trigger, daemon=True).start()
     app.run()
