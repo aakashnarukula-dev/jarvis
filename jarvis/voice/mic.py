@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib.util
 import os
 
-SAMPLE_RATE = 16000  # what whisper expects
+SAMPLE_RATE = 16000  # what whisper + openWakeWord expect
 
 
 def available() -> bool:
@@ -19,27 +19,66 @@ def input_device():
     return int(dev) if dev.isdigit() else dev
 
 
+def device_samplerate(device=None) -> int:
+    """Native capture rate of the chosen input device. Most USB mics run at
+    48 kHz and PortAudio/CoreAudio refuse to open them at 16 kHz (PaErrorCode
+    -9986 / AudioUnit -10851), so we capture native and resample. Falls back to
+    48 kHz, then 16 kHz."""
+    try:
+        import sounddevice as sd
+        info = sd.query_devices(device, kind="input")
+        rate = int(round(float(info["default_samplerate"])))
+        return rate if rate > 0 else 48000
+    except Exception:
+        return 48000
+
+
+def resample_to_16k(audio, src_rate: int):
+    """Resample a float32 mono array to 16 kHz (anti-aliased via scipy; linear
+    interpolation if scipy is missing)."""
+    import numpy as np
+
+    audio = np.asarray(audio, dtype=np.float32)
+    if src_rate == SAMPLE_RATE or audio.size == 0:
+        return audio
+    try:
+        from math import gcd
+
+        from scipy.signal import resample_poly
+        g = gcd(int(src_rate), SAMPLE_RATE)
+        return resample_poly(audio, SAMPLE_RATE // g, src_rate // g).astype(np.float32)
+    except Exception:
+        n = max(0, int(round(audio.size * SAMPLE_RATE / src_rate)))
+        if n == 0:
+            return np.zeros(0, dtype=np.float32)
+        idx = np.linspace(0, audio.size - 1, n)
+        return np.interp(idx, np.arange(audio.size), audio).astype(np.float32)
+
+
 def record_until_silence(max_seconds: float = 12.0, silence_seconds: float = 1.2,
                          threshold: float = 0.015, on_chunk=None):
-    """Capture mono 16 kHz audio from the default mic until ~``silence_seconds``
-    of quiet follow speech (or ``max_seconds``). Returns a float32 numpy array.
+    """Capture mono audio from the mic until ~``silence_seconds`` of quiet follow
+    speech (or ``max_seconds``), then return a 16 kHz float32 numpy array.
 
-    Needs the ``sounddevice`` package + mic permission. Push-to-talk: call this
-    when the user triggers listening.
+    Captures at the device's native rate (e.g. 48 kHz for a USB mic) and
+    resamples to 16 kHz so whisper/openWakeWord get what they expect. Needs the
+    ``sounddevice`` package + mic permission.
     """
     if not available():
         raise RuntimeError("install sounddevice for mic capture:  pip install sounddevice")
     import numpy as np
     import sounddevice as sd
 
+    device = input_device()
+    src = device_samplerate(device)
     step = 0.1
-    block = int(SAMPLE_RATE * step)
+    block = int(src * step)
     chunks: list = []
     started = False
     silent = 0.0
     elapsed = 0.0
-    with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32",
-                        blocksize=block, device=input_device()) as stream:
+    with sd.InputStream(samplerate=src, channels=1, dtype="float32",
+                        blocksize=block, device=device) as stream:
         while elapsed < max_seconds:
             data, _ = stream.read(block)
             mono = data[:, 0]
@@ -59,4 +98,4 @@ def record_until_silence(max_seconds: float = 12.0, silence_seconds: float = 1.2
             elapsed += step
     if not chunks:
         return np.zeros(0, dtype="float32")
-    return np.concatenate(chunks)
+    return resample_to_16k(np.concatenate(chunks), src)

@@ -53,18 +53,27 @@ class WakeWord:
             pass
         model = self.model or Model(wakeword_models=[self.model_name])
 
+        device = mic.input_device()
+        src = mic.device_samplerate(device)  # capture native (e.g. 48 kHz), resample to 16 kHz
+        frame_src = max(1, round(_FRAME * src / mic.SAMPLE_RATE))
+
         self._stop = False
         backoff = 1.0
         while not self._stop:
             detected = False
             try:
-                with sd.InputStream(samplerate=mic.SAMPLE_RATE, channels=1,
-                                    dtype="int16", blocksize=_FRAME,
-                                    device=mic.input_device()) as stream:
+                with sd.InputStream(samplerate=src, channels=1,
+                                    dtype="int16", blocksize=frame_src,
+                                    device=device) as stream:
                     backoff = 1.0  # mic opened cleanly -> reset
                     while not self._stop:
-                        data, _ = stream.read(_FRAME)
-                        frame = np.asarray(data[:, 0], dtype=np.int16)
+                        data, _ = stream.read(frame_src)
+                        native = np.asarray(data[:, 0], dtype=np.int16)
+                        if src != mic.SAMPLE_RATE:
+                            frame = mic.resample_to_16k(
+                                native.astype(np.float32), src).astype(np.int16)
+                        else:
+                            frame = native
                         scores = model.predict(frame)
                         if any(self._is_wake(s, threshold) for s in scores.values()):
                             detected = True
