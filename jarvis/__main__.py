@@ -70,6 +70,23 @@ def main() -> None:
             print(f"whatsapp unavailable: {e}")
             print("needs: pip install -e \".[browser]\" && playwright install chromium; "
                   "set WHATSAPP_ALLOWED_CONTACTS=<names> and WHATSAPP_AUTO_SEND=true to auto-reply")
+    elif cmd == "login":
+        from jarvis.tools.google import login
+        print(login())
+    elif cmd == "google-status":
+        from jarvis.tools.google import status
+        print("Google:", status())
+    elif cmd in ("install-app", "uninstall-app"):
+        from jarvis.appbundle import build_app, remove_app
+        if cmd == "install-app":
+            path = build_app()
+            print(f"created {path}")
+            print("Launch it once (open -a Jarvis) and re-grant Accessibility + "
+                  "Microphone to 'Jarvis' in System Settings — Privacy. The old "
+                  "'python3.13' entry can be removed.")
+        else:
+            remove_app()
+            print("removed Jarvis.app")
     elif cmd in ("install-agent", "uninstall-agent"):
         from jarvis.launchagent import install_all, uninstall_all
         if cmd == "install-agent":

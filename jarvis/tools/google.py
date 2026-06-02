@@ -29,10 +29,50 @@ _SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/contacts.readonly",  # Contacts import
 ]
 
 _CREDENTIALS_FILE = config.HOME / "google_credentials.json"
 _TOKEN_FILE = config.HOME / "google_token.json"
+
+SETUP_INSTRUCTIONS = (
+    "To connect Google, create a one-time OAuth client (Google requires every app "
+    "to register its own):\n"
+    "  1. console.cloud.google.com -> create/select a project\n"
+    "  2. APIs & Services -> enable Gmail API, Google Calendar API, People API\n"
+    "  3. OAuth consent screen -> External -> add yourself as a Test user\n"
+    "  4. Credentials -> Create OAuth client ID -> Desktop app -> Download JSON\n"
+    f"  5. Save it as {_CREDENTIALS_FILE}\n"
+    "Then run:  python -m jarvis login"
+)
+
+
+def status() -> str:
+    """One-line Google connection status."""
+    if not _CREDENTIALS_FILE.exists():
+        return "not configured (no OAuth client credentials)"
+    return "signed in" if _TOKEN_FILE.exists() else \
+        "client set up, not signed in (run: python -m jarvis login)"
+
+
+def login() -> str:
+    """Run the Google OAuth consent flow once (opens a browser) and store the
+    token, so Gmail / Calendar / Contacts all work afterwards."""
+    try:
+        from google_auth_oauthlib.flow import InstalledAppFlow
+    except ImportError:
+        return 'install google libs first:  pip install -e ".[google]"'
+    if not _CREDENTIALS_FILE.exists():
+        return SETUP_INSTRUCTIONS
+    try:
+        import os
+        flow = InstalledAppFlow.from_client_secrets_file(str(_CREDENTIALS_FILE), _SCOPES)
+        creds = flow.run_local_server(port=0)
+        _TOKEN_FILE.write_text(creds.to_json())
+        os.chmod(_TOKEN_FILE, 0o600)  # token is sensitive -> user-only
+        return "signed in to Google — Gmail, Calendar and Contacts are now connected."
+    except Exception as e:
+        return f"login failed: {e}"
 
 
 def _service(api: str, version: str):
