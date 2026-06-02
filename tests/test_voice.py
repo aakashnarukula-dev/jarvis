@@ -112,7 +112,25 @@ def test_stt_transcribe_returns_text(monkeypatch):
     monkeypatch.setitem(sys.modules, "mlx_whisper", fake)
     stt = STT()
     monkeypatch.setattr(stt, "available", lambda: True)
-    assert stt.transcribe([0.0, 0.1, 0.2]) == "hello jarvis"
+    audio = [0.2] * 2000  # past the empty/too-short guard (>=1600 samples, audible)
+    assert stt.transcribe(audio) == "hello jarvis"
+
+
+def test_stt_transcribe_skips_empty_audio(monkeypatch):
+    import sys
+    import types
+    called = {"n": 0}
+
+    def _t(audio, path_or_hf_repo=None):
+        called["n"] += 1
+        return {"text": "should not run"}
+
+    monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(transcribe=_t))
+    stt = STT()
+    monkeypatch.setattr(stt, "available", lambda: True)
+    assert stt.transcribe([]) == ""            # empty
+    assert stt.transcribe([0.0] * 4000) == ""  # long but silent
+    assert called["n"] == 0                     # mlx-whisper never touched
 
 
 def test_stt_construct_does_not_import_backend():
