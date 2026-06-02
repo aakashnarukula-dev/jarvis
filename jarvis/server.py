@@ -69,6 +69,16 @@ def _config() -> Config:
     global _CONFIG
     if _CONFIG is None:
         _CONFIG = Config()
+        # restore the last models the user picked (persisted by POST /api/models)
+        # so the choice survives closing/reopening the GUI.
+        try:
+            saved = _read_state(_MODEL_OVERRIDE_PATH)
+            if saved.get("cheap"):
+                _CONFIG.cheap_model = saved["cheap"]
+            if saved.get("strong"):
+                _CONFIG.strong_model = saved["strong"]
+        except Exception:
+            pass
     return _CONFIG
 
 

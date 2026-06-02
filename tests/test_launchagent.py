@@ -31,7 +31,7 @@ def test_install_writes_plist(tmp_path):
 def test_appbundle_names_it_jarvis(tmp_path):
     app = build_app(command="voice", dest=tmp_path / "Jarvis.app")
     info = (app / "Contents" / "Info.plist").read_text()
-    assert "<key>CFBundleName</key><string>Jarvis</string>" in info
+    assert "<key>CFBundleName</key><string>Jarvis Voice</string>" in info
     exe = executable_path(app)
     assert exe.exists()
     assert exe.stat().st_mode & 0o111            # executable bit set
