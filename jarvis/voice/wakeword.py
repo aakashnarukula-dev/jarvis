@@ -61,23 +61,28 @@ class WakeWord:
         backoff = 1.0
         while not self._stop:
             detected = False
+            # a manual capture (pill click) wants the device -> stand aside
+            if mic.mic_preempt.is_set():
+                time.sleep(0.1)
+                continue
             try:
-                with sd.InputStream(samplerate=src, channels=1,
-                                    dtype="int16", blocksize=frame_src,
-                                    device=device) as stream:
-                    backoff = 1.0  # mic opened cleanly -> reset
-                    while not self._stop:
-                        data, _ = stream.read(frame_src)
-                        native = np.asarray(data[:, 0], dtype=np.int16)
-                        if src != mic.SAMPLE_RATE:
-                            frame = mic.resample_to_16k(
-                                native.astype(np.float32), src).astype(np.int16)
-                        else:
-                            frame = native
-                        scores = model.predict(frame)
-                        if any(self._is_wake(s, threshold) for s in scores.values()):
-                            detected = True
-                            break
+                with mic.mic_lock:  # don't fight a manual capture for the device
+                    with sd.InputStream(samplerate=src, channels=1,
+                                        dtype="int16", blocksize=frame_src,
+                                        device=device) as stream:
+                        backoff = 1.0  # mic opened cleanly -> reset
+                        while not self._stop and not mic.mic_preempt.is_set():
+                            data, _ = stream.read(frame_src)
+                            native = np.asarray(data[:, 0], dtype=np.int16)
+                            if src != mic.SAMPLE_RATE:
+                                frame = mic.resample_to_16k(
+                                    native.astype(np.float32), src).astype(np.int16)
+                            else:
+                                frame = native
+                            scores = model.predict(frame)
+                            if any(self._is_wake(s, threshold) for s in scores.values()):
+                                detected = True
+                                break
             except Exception:
                 # mic blocked (no permission) / device gone: back off instead of
                 # spinning a flood of CoreAudio -50 errors, then retry.

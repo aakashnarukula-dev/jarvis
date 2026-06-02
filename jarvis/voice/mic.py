@@ -2,8 +2,16 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import threading
 
 SAMPLE_RATE = 16000  # what whisper + openWakeWord expect
+
+# Only one capture can own the (often exclusive) input device at a time. The
+# wake-word loop streams continuously; a manual/triggered capture must preempt
+# it. ``mic_preempt`` asks the wake-word loop to drop the device; ``mic_lock``
+# then hands exclusive access to whoever holds it.
+mic_lock = threading.RLock()
+mic_preempt = threading.Event()
 
 
 def available() -> bool:
@@ -77,25 +85,31 @@ def record_until_silence(max_seconds: float = 12.0, silence_seconds: float = 1.2
     started = False
     silent = 0.0
     elapsed = 0.0
-    with sd.InputStream(samplerate=src, channels=1, dtype="float32",
-                        blocksize=block, device=device) as stream:
-        while elapsed < max_seconds:
-            data, _ = stream.read(block)
-            mono = data[:, 0]
-            chunks.append(mono.copy())
-            rms = float(np.sqrt(np.mean(mono ** 2))) if mono.size else 0.0
-            if on_chunk:
-                try:
-                    on_chunk(rms)
-                except Exception:
-                    pass
-            if rms > threshold:
-                started, silent = True, 0.0
-            elif started:
-                silent += step
-                if silent >= silence_seconds:
-                    break
-            elapsed += step
+    mic_preempt.set()  # ask the wake-word loop to release the device
+    try:
+        with mic_lock:  # exclusive access while we record
+            mic_preempt.clear()
+            with sd.InputStream(samplerate=src, channels=1, dtype="float32",
+                                blocksize=block, device=device) as stream:
+                while elapsed < max_seconds:
+                    data, _ = stream.read(block)
+                    mono = data[:, 0]
+                    chunks.append(mono.copy())
+                    rms = float(np.sqrt(np.mean(mono ** 2))) if mono.size else 0.0
+                    if on_chunk:
+                        try:
+                            on_chunk(rms)
+                        except Exception:
+                            pass
+                    if rms > threshold:
+                        started, silent = True, 0.0
+                    elif started:
+                        silent += step
+                        if silent >= silence_seconds:
+                            break
+                    elapsed += step
+    finally:
+        mic_preempt.clear()
     if not chunks:
         return np.zeros(0, dtype="float32")
     return resample_to_16k(np.concatenate(chunks), src)
