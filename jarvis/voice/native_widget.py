@@ -206,20 +206,30 @@ def run(daemon) -> None:
             threading.Thread(target=_open_desktop, daemon=True).start()
 
         def toggleGui_(self, _sender):
-            # Show/hide the GUI window WITHOUT quitting it. On screen -> hide the
-            # app; otherwise bring it forward (launching it if needed).
+            # Toggle WITHOUT quitting: if the GUI is the frontmost app, hide it;
+            # if it's behind other windows OR hidden, bring it to the front.
             def _toggle():
                 import subprocess
-                from pathlib import Path
-                if _gui_on_screen():
+                try:
+                    front = subprocess.run(
+                        ["osascript", "-e",
+                         'tell application "System Events" to name of first '
+                         'process whose frontmost is true'],
+                        capture_output=True, text=True).stdout.strip()
+                except Exception:
+                    front = ""
+                if front == "Jarvis":  # upfront -> hide
                     subprocess.run(
                         ["osascript", "-e",
                          'tell application "System Events" to set visible of '
                          '(every process whose name is "Jarvis") to false'],
                         capture_output=True)
-                else:
+                else:  # behind other windows or hidden -> surface it
+                    subprocess.run(["open", "-a", "Jarvis"], capture_output=True)
                     subprocess.run(
-                        ["open", str(Path.home() / "Applications" / "Jarvis.app")],
+                        ["osascript", "-e",
+                         'tell application "System Events" to set visible of '
+                         '(every process whose name is "Jarvis") to true'],
                         capture_output=True)
             threading.Thread(target=_toggle, daemon=True).start()
 
