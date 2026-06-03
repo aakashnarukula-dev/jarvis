@@ -22,6 +22,20 @@ const TABS: TabItem[] = [
   { id: "about", label: "About me" },
 ];
 
+/** Format a session's Unix-epoch-seconds timestamp as a readable time. */
+function fmtWhen(ts: string | number, full = false): string {
+  const sec = typeof ts === "number" ? ts : parseFloat(ts);
+  if (!isFinite(sec) || sec <= 0) return String(ts);
+  const d = new Date(sec * 1000);
+  if (full) return d.toLocaleString();
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 7 * 86400) return `${Math.floor(diff / 86400)}d ago`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 /** Debounce a value by `ms`. */
 function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -102,8 +116,12 @@ function SearchTab({
     {
       key: "ts",
       header: "When",
-      className: "w-28",
-      render: (s) => <span className="text-xs text-muted">{s.ts}</span>,
+      className: "w-32",
+      render: (s) => (
+        <span className="text-xs text-muted" title={fmtWhen(s.ts, true)}>
+          {fmtWhen(s.ts)}
+        </span>
+      ),
     },
     {
       key: "summary",
