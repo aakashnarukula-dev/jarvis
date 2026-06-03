@@ -13,6 +13,15 @@ from jarvis.types import Risk, ToolResult
 log = logging.getLogger("jarvis.mcp")
 
 
+def empty_object_schema() -> dict[str, Any]:
+    """The canonical empty JSON-Schema object (``{type: object, properties: {}}``).
+
+    Shared by both MCP directions (this client and ``mcp_server.py``) so the
+    "no-args / unknown-schema" default is written in exactly one place.
+    """
+    return {"type": "object", "properties": {}}
+
+
 def _default_config_path() -> Path:
     return config.HOME / "mcp.json"
 
@@ -89,7 +98,7 @@ class MCPToolProxy(Tool):
         self.tool_name = tool_name
         self.name = f"mcp_{server}_{tool_name}"
         self.description = description or f"MCP tool '{tool_name}' on server '{server}'."
-        self.input_schema = input_schema or {"type": "object", "properties": {}}
+        self.input_schema = input_schema or empty_object_schema()
         self._server_spec = server_spec
         # Injectable for testing; defaults to a real stdio call_tool round-trip.
         self._session_caller = session_caller or self._default_call
@@ -167,7 +176,7 @@ def load_mcp_tools(config_path: str | Path | None = None) -> list[Tool]:
                     description=getattr(rt, "description", "") or "",
                     input_schema=getattr(rt, "inputSchema", None)
                     or getattr(rt, "input_schema", None)
-                    or {"type": "object", "properties": {}},
+                    or empty_object_schema(),
                     server_spec=spec,
                 )
             )

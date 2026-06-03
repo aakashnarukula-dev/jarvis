@@ -19,7 +19,14 @@ SYSTEM_PROMPT = (
     "You accomplish tasks by calling tools. Plan briefly, then act: prefer the "
     "fewest tool calls that get the job done. Prefer the fastest tool tier that can "
     "do the job — a direct API/deeplink over a browser, a browser over screen "
-    "clicking. After acting, verify the result before claiming success. Be concise. "
+    "clicking. After acting, verify the result before claiming success. "
+    "You CAN see app windows: for any 'open X and read/tell me Y' or 'what does X "
+    "show' task, after `open_app` you MUST call `read_app` (with the app name) or "
+    "`read_screen` to inspect the window via the macOS Accessibility tree before "
+    "answering — NEVER claim you can't access or read an app without trying "
+    "`read_app`/`read_screen` first. To read a page already open in Chrome/Safari, "
+    "use `browser_read`. If those return an Accessibility-permission error, relay "
+    "that exact instruction to the user instead of giving up. Be concise. "
     "If a tool is blocked or denied, adapt or explain rather than retrying the same "
     "thing. For a large task you may call the `delegate` tool to run subtasks in "
     "parallel. The user and their contacts may write in English, Telugu (తెలుగు), or "
@@ -50,7 +57,8 @@ class Agent:
                  perception=None, preferences=None, approver=None, usermodel=None,
                  skill_usage=None, learn: bool = False, fast_path: bool = True,
                  replay_macros: bool = True, tool_budget: int = 28,
-                 history_window: int = 10) -> None:
+                 history_window: int = 10, background_review=None,
+                 commitments=None) -> None:
         self.config = config
         self.router = router
         self.bus = bus
@@ -70,6 +78,8 @@ class Agent:
         self.approver = approver        # optional Callable[[str], str] for ASK prompts (TUI)
         self.usermodel = usermodel      # usermodel.UserModel (Honcho-style user card)
         self.skill_usage = skill_usage  # curator.SkillUsage (telemetry for the curator)
+        self.background_review = background_review  # learning_loop.BackgroundReview (self-improve)
+        self.commitments = commitments  # commitments.Commitments (inferred follow-ups)
         self.learn = learn
         self.fast_path = fast_path
         self.replay_macros = replay_macros
@@ -85,10 +95,12 @@ class Agent:
     # Everyday tools always offered to the model regardless of the request, so a
     # multi-step task never loses a staple it might reach for mid-loop.
     _CORE_TOOLS = frozenset({
-        "open_app", "close_app", "active_app", "read_screen", "applescript", "shell",
+        "open_app", "close_app", "active_app", "read_screen", "read_app",
+        "browser_read", "applescript", "shell",
         "web_search", "web_fetch", "weather", "take_screenshot", "screenshot",
         "clipboard_read", "clipboard_write", "read_file", "write_file", "list_dir",
         "remember", "use_skill", "clarify", "notify", "delegate",
+        "delegate_parallel", "run_script",
     })
 
     def _relevant_tool_specs(self, user_input: str) -> list[dict]:
@@ -264,7 +276,14 @@ class Agent:
         return out
 
     def _finish(self, user_input: str, reply: str, ran_steps: list[dict]) -> None:
-        """After a task: record a replayable macro and reflect into memory."""
+        """After a task: detect follow-ups, record a replayable macro, reflect +
+        self-improve into memory/skills."""
+        # Commitments observe EVERY turn (even pure-chat "remind me tomorrow").
+        if self.commitments is not None:
+            try:
+                self.commitments.observe(user_input, reply)
+            except Exception:
+                pass
         if not ran_steps:
             return
         if self.macro:
@@ -275,6 +294,12 @@ class Agent:
         if self.learn and self.reflection:
             try:
                 self.reflection.reflect(user_input, self.memory.recent(10), reply)
+            except Exception:
+                pass
+        # Self-improving loop: review the turn for a reusable skill / durable fact.
+        if self.learn and self.background_review is not None:
+            try:
+                self.background_review.review(user_input, self.memory.recent(10), reply)
             except Exception:
                 pass
 

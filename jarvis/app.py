@@ -210,10 +210,40 @@ def build_agent(config: Config | None = None, auto_approve: bool = False, *,
     bus.register(SessionSearchTool(memory))  # recall past conversations
     if include_delegate:
         try:
+            from jarvis.tools.code_rpc import CodeRpcTool
             from jarvis.tools.delegate import DelegateTool
+            from jarvis.tools.parallel_delegate import ParallelDelegateTool
             bus.register(DelegateTool())
+            bus.register(ParallelDelegateTool(max_workers=4))  # parallel isolated subagents
+            bus.register(CodeRpcTool().bind_bus(bus))  # programmatic tool calling (RPC scripts)
         except Exception:
             pass
+
+    # Computer-use: read a NAMED app's window + the open browser page via AX.
+    try:
+        from jarvis.tools.screen import ReadAppTool
+        bus.register(ReadAppTool())
+    except Exception:
+        pass
+    try:
+        from jarvis.tools.browser_read import BrowserReadTool
+        bus.register(BrowserReadTool())
+    except Exception:
+        pass
+
+    # Self-improving loop + inferred commitments (run from the agent's _finish).
+    background_review = None
+    try:
+        from jarvis.learning_loop import BackgroundReview
+        background_review = BackgroundReview(router, memory, skills)
+    except Exception:
+        pass
+    commitments = None
+    try:
+        from jarvis.commitments import Commitments
+        commitments = Commitments(router, config=config)
+    except Exception:
+        pass
 
     perception = None
     try:
@@ -231,5 +261,7 @@ def build_agent(config: Config | None = None, auto_approve: bool = False, *,
         preferences=preferences,
         usermodel=UserModel(config, router),
         skill_usage=SkillUsage(),
+        background_review=background_review,
+        commitments=commitments,
         learn=learn,
     )

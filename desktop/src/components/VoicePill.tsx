@@ -43,7 +43,7 @@ export function VoicePill() {
         const rest = REST[i] / 14;
         const live = Math.abs(Math.sin(t * 7 + i * 0.9));
         const v = Math.min(1, rest * 0.4 + 0.6 * live * amp);
-        bar.style.height = `${Math.max(3, 22 * v)}px`;
+        bar.style.height = `${Math.max(3, 16 * v)}px`;
       }
       raf = requestAnimationFrame(loop);
     };
@@ -65,7 +65,7 @@ export function VoicePill() {
         borderColor: active ? col : "rgba(255,255,255,0.10)",
       }}
     >
-      <span className="flex h-[22px] items-center gap-[3px]">
+      <span className="flex h-[16px] items-center gap-[3px]">
         {REST.map((_, i) => (
           <span
             key={i}

@@ -67,6 +67,14 @@ def main() -> None:
         port = int(os.environ.get("JARVIS_SERVE_PORT", "8765"))
         print(f"Jarvis GUI backend on http://127.0.0.1:{port} — Ctrl-C to stop.")
         uvicorn.run("jarvis.server:app", host="127.0.0.1", port=port)
+    elif cmd == "mcp-serve":
+        # Expose Jarvis to other tools (Claude Code/Cursor) as an MCP server (stdio).
+        from jarvis.mcp_server import MCPNotInstalled, serve
+        try:
+            serve()
+        except MCPNotInstalled as e:
+            print(e, file=sys.stderr)
+            raise SystemExit(1)
     elif cmd == "dashboard":
         from jarvis.dashboard import run
         run()

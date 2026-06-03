@@ -32,6 +32,17 @@ def _empty_card() -> dict:
     }
 
 
+_ASK_PROMPT = (
+    "You are a careful analyst answering: WHAT DO WE KNOW ABOUT THIS USER? "
+    "Reason dialectically over the structured USER-CARD and the EVIDENCE "
+    "(durable facts and recent conversation turns). Synthesize a short, "
+    "grounded prose narrative (2-4 sentences) describing who they are, what "
+    "they care about, how they like to work, and any tensions/open questions. "
+    "Ground every claim in the evidence; do NOT invent. Reply with ONLY a JSON "
+    'object: {"narrative": "..."} .'
+)
+
+
 _PROMPT = (
     "You maintain a concise psychological USER-CARD that helps an assistant "
     "adapt to a specific person. Given the EXISTING CARD and RECENT MESSAGES, "
@@ -53,6 +64,13 @@ class UserModel:
     def path(self) -> Path:
         home = getattr(self.config, "HOME", None) or _config.HOME
         return Path(home) / "user_card.json"
+
+    @property
+    def narrative_path(self) -> Path:
+        """Sibling file holding the dialectic prose narrative (kept out of the
+        structured card so the card's on-disk shape stays backward-compatible)."""
+        home = getattr(self.config, "HOME", None) or _config.HOME
+        return Path(home) / "user_narrative.json"
 
     def load(self) -> dict:
         """Read the card, tolerating a missing or corrupt file (-> empty template)."""
@@ -106,6 +124,83 @@ class UserModel:
         if watch:
             parts.append("watch: " + "; ".join(map(str, watch)))
         return "User model — " + "; ".join(parts) + "."
+
+    def narrative(self) -> str:
+        """Return the last persisted dialectic narrative ("" if none/corrupt)."""
+        try:
+            raw = json.loads(self.narrative_path.read_text())
+        except (OSError, ValueError, TypeError):
+            return ""
+        text = raw.get("narrative") if isinstance(raw, dict) else None
+        return text if isinstance(text, str) else ""
+
+    def describe_user(self, memory=None, evidence_k: int = 12) -> str:
+        """Dialectic "what do we know about the user?" synthesis.
+
+        Reasons via the injected router over the structured card plus stored
+        EVIDENCE — durable facts and recent conversation turns pulled from
+        ``memory`` (the SQLite Memory) — to produce a short grounded prose
+        narrative. The result is persisted to ``user_narrative.json`` and
+        returned. Never raises; on any failure the previous narrative (or "")
+        is returned unchanged.
+        """
+        card = self.load()
+        facts, sessions = self._gather_evidence(memory, evidence_k)
+        # Nothing at all to reason over -> keep whatever we already had.
+        if _is_empty(card) and not facts and not sessions:
+            return self.narrative()
+        try:
+            derived = self._derive_narrative(card, facts, sessions)
+        except Exception:  # noqa: BLE001 - modeling must never break a turn
+            derived = None
+        if not derived:
+            return self.narrative()
+        try:
+            self.narrative_path.parent.mkdir(parents=True, exist_ok=True)
+            self.narrative_path.write_text(json.dumps({"narrative": derived}, indent=2))
+        except OSError:
+            return self.narrative()
+        return derived
+
+    @staticmethod
+    def _gather_evidence(memory, k: int) -> tuple[list[str], list[str]]:
+        """Pull durable facts + recent turns from Memory; tolerate any API gap."""
+        facts: list[str] = []
+        sessions: list[str] = []
+        if memory is None:
+            return facts, sessions
+        try:
+            rows = memory.db.execute(
+                "SELECT text FROM facts ORDER BY id DESC LIMIT ?", (k,)
+            ).fetchall()
+            facts = [r[0] for r in rows if r and r[0]]
+        except Exception:  # noqa: BLE001
+            facts = []
+        try:
+            recent = memory.recent(n=k) or []
+            sessions = [f"{m.get('role', '?')}: {m.get('content', '')}" for m in recent]
+        except Exception:  # noqa: BLE001
+            sessions = []
+        return facts, sessions
+
+    def _derive_narrative(self, card: dict, facts: list[str],
+                          sessions: list[str]) -> str | None:
+        payload = {
+            "USER_CARD": card,
+            "EVIDENCE": {"durable_facts": facts, "recent_turns": sessions},
+        }
+        prompt = [
+            {"role": "system", "content": _ASK_PROMPT},
+            {"role": "user", "content": json.dumps(payload)},
+        ]
+        resp = self.router.chat(prompt, hard=False) or {}
+        parsed = safe_args(resp.get("content"))
+        if not isinstance(parsed, dict):
+            return None
+        narrative = parsed.get("narrative")
+        if isinstance(narrative, str) and narrative.strip():
+            return narrative.strip()
+        return None
 
     def _derive(self, messages: list[dict], current: dict) -> dict | None:
         prompt = [

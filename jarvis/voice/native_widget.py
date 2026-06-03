@@ -11,7 +11,7 @@ import threading
 import time
 
 W, H = 90, 32
-PILL_W, PILL_H = 78, 28
+PILL_W, PILL_H = 70, 25
 _COL = {
     "idle": (0.40, 0.45, 0.53), "listening": (0.27, 0.91, 1.0),
     "thinking": (0.61, 0.55, 1.0), "speaking": (1.0, 0.82, 0.48),
@@ -224,7 +224,7 @@ def run(daemon) -> None:
     x = (scr.size.width - W) / 2.0
     # Top-center, flush with the screen top: the pill is centred in the window, so
     # offset by half the padding (the extra few px clip harmlessly off-screen).
-    y = scr.size.height - (H + PILL_H) / 2.0
+    y = scr.size.height - (H + PILL_H) / 2.0 - 2.5
     win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
         NSMakeRect(x, y, W, H), NSWindowStyleMaskBorderless, NSBackingStoreBuffered, False)
     win.setOpaque_(False)
