@@ -106,8 +106,12 @@ def run(daemon) -> None:
             self._t += 0.05
             self.setNeedsDisplay_(True)
 
-        def mouseDown_(self, _event):
-            threading.Thread(target=daemon.listen, daemon=True).start()
+        def mouseDown_(self, event):
+            # Double-click opens the Jarvis GUI. A single click does nothing — it
+            # no longer fires a manual listen (which played the wake cue each time;
+            # in USB mode Jarvis is already listening continuously anyway).
+            if event.clickCount() >= 2:
+                threading.Thread(target=_open_desktop, daemon=True).start()
 
         def drawRect_(self, _rect):
             snap = daemon.hud.snapshot()
