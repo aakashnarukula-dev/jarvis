@@ -60,6 +60,7 @@ def test_missing_file_returns_zeros(tmp_path):
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "by_model": {},
+        "by_day": {},
         "calls": 0,
     }
 
@@ -86,8 +87,39 @@ def test_reset_clears_totals(tmp_path):
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "by_model": {},
+        "by_day": {},
         "calls": 0,
     }
+    assert m.today() == {
+        "prompt_tokens": 0, "completion_tokens": 0, "usd": 0.0, "calls": 0}
+
+
+def test_today_buckets_only_current_day(tmp_path, monkeypatch):
+    import jarvis.cost as cost_mod
+    path = tmp_path / "cost.json"
+    m = CostMeter(path)
+
+    monkeypatch.setattr(cost_mod, "_today_key", lambda: "2026-06-02")
+    m.record("m", 100, 40, 0.10)  # yesterday
+    monkeypatch.setattr(cost_mod, "_today_key", lambda: "2026-06-03")
+    m.record("m", 7, 3, 0.01)     # today
+
+    today = m.today()
+    assert today["prompt_tokens"] == 7     # only today's, not the 100 from before
+    assert today["completion_tokens"] == 3
+    assert today["calls"] == 1
+    # the lifetime total still has everything
+    assert m.total()["prompt_tokens"] == 107
+
+
+def test_today_resets_at_day_rollover(tmp_path, monkeypatch):
+    import jarvis.cost as cost_mod
+    m = CostMeter(tmp_path / "cost.json")
+    monkeypatch.setattr(cost_mod, "_today_key", lambda: "2026-06-03")
+    m.record("m", 50, 10, 0.0)
+    assert m.today()["prompt_tokens"] == 50
+    monkeypatch.setattr(cost_mod, "_today_key", lambda: "2026-06-04")  # midnight passed
+    assert m.today()["prompt_tokens"] == 0  # new day -> fresh bucket
 
 
 def test_router_records_usage_and_keeps_keys(tmp_path, monkeypatch):

@@ -188,7 +188,7 @@ def default_bus(config: Config) -> ToolBus:
 
 def build_agent(config: Config | None = None, auto_approve: bool = False, *,
                 learn: bool = True, include_delegate: bool = True,
-                reflect: bool = True, max_steps: int = 12) -> Agent:
+                reflect: bool = True, max_steps: int = 6) -> Agent:
     # reflect=False + low max_steps => snappy agent (no critique retry, no
     # post-turn lesson LLM call) — used for the voice path.
     try:

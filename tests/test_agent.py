@@ -40,6 +40,28 @@ def _config(tmp_path):
     )
 
 
+def test_relevant_tool_specs_caps_to_budget_and_keeps_core(tmp_path):
+    config = _config(tmp_path)
+    agent = Agent(config, FakeRouter(""), default_bus(config),
+                  SafetyGate(config), Memory(config), tool_budget=12)
+    full = {s["function"]["name"] for s in agent._tool_specs()}
+
+    sel = agent._relevant_tool_specs("what is the weather in Hyderabad today")
+    names = {s["function"]["name"] for s in sel}
+    assert len(sel) <= 12                       # budget respected
+    if "weather" in full:
+        assert "weather" in names               # keyword tool surfaced
+    if "open_app" in full:
+        assert "open_app" in names              # a core staple is always offered
+
+
+def test_relevant_tool_specs_returns_all_when_under_budget(tmp_path):
+    config = _config(tmp_path)
+    agent = Agent(config, FakeRouter(""), default_bus(config),
+                  SafetyGate(config), Memory(config), tool_budget=9999)
+    assert agent._relevant_tool_specs("anything") == agent._tool_specs()
+
+
 def test_agent_runs_tool_then_answers(tmp_path):
     target = str(tmp_path / "hello.txt")
     config = _config(tmp_path)

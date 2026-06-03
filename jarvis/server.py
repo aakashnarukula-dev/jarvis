@@ -126,17 +126,18 @@ def health() -> dict:
 @app.get("/api/status")
 def status() -> dict:
     cfg = _config()
+    # The status bar shows TODAY's usage (rolls over at local midnight), not the
+    # lifetime total — so a big all-time number doesn't look alarming.
     try:
-        totals = CostMeter().total()
+        today = CostMeter().today()
     except Exception:
-        totals = {"total_usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0,
-                  "calls": 0, "by_model": {}}
+        today = {"usd": 0.0, "prompt_tokens": 0, "completion_tokens": 0, "calls": 0}
     return {
         "uptime_s": time.time() - _START_TS,
-        "cost_usd": float(totals.get("total_usd", 0.0) or 0.0),
-        "tokens_in": int(totals.get("prompt_tokens", 0) or 0),
-        "tokens_out": int(totals.get("completion_tokens", 0) or 0),
-        "tool_calls": int(totals.get("calls", 0) or 0),
+        "cost_usd": float(today.get("usd", 0.0) or 0.0),
+        "tokens_in": int(today.get("prompt_tokens", 0) or 0),
+        "tokens_out": int(today.get("completion_tokens", 0) or 0),
+        "tool_calls": int(today.get("calls", 0) or 0),
         "model": cfg.strong_model,
         "session_id": _SESSION_ID,
     }
@@ -872,16 +873,26 @@ def models_set(body: dict) -> dict:
 @app.get("/api/cost")
 def cost() -> dict:
     try:
-        totals = CostMeter().total()
+        meter = CostMeter()
+        totals = meter.total()
+        today = meter.today()
     except Exception:
         totals = {"total_usd": 0.0, "by_model": {}}
+        today = {"usd": 0.0}
     by_model = {}
     for model, entry in (totals.get("by_model") or {}).items():
         by_model[model] = float(entry.get("usd", 0.0) or 0.0)
-    total = float(totals.get("total_usd", 0.0) or 0.0)
-    # today's spend isn't bucketed by date in the meter; surface the live total
-    # as today's figure too rather than fabricating a per-day split.
-    return {"today_usd": total, "total_usd": total, "by_model": by_model}
+    return {
+        "today_usd": float(today.get("usd", 0.0) or 0.0),
+        "total_usd": float(totals.get("total_usd", 0.0) or 0.0),
+        "by_model": by_model,
+    }
+
+
+@app.post("/api/cost/reset")
+def cost_reset() -> dict:
+    CostMeter().reset()
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- #

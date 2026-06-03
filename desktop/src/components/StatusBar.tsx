@@ -62,9 +62,9 @@ export function StatusBar() {
       </div>
       <div className="flex items-center gap-4">
         {status ? (
-          <span className="hidden sm:inline">
-            in {status.tokens_in} · out {status.tokens_out} · tools{" "}
-            {status.tool_calls}
+          <span className="hidden sm:inline" title="Today's usage — resets at midnight">
+            in {status.tokens_in} · out {status.tokens_out} · {status.tool_calls}{" "}
+            calls
           </span>
         ) : null}
         <span className={cn("flex items-center gap-1.5", voiceColor[voice.state])}>

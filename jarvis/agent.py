@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from jarvis.config import Config
 from jarvis.egress import EgressPolicy
@@ -44,17 +45,22 @@ class Agent:
     perception, fast-path tool ordering, and macro recording."""
 
     def __init__(self, config: Config, router: ModelRouter, bus: ToolBus,
-                 safety: SafetyGate, memory: Memory, max_steps: int = 12,
+                 safety: SafetyGate, memory: Memory, max_steps: int = 6,
                  on_event=None, *, reflection=None, skills=None, macro=None,
                  perception=None, preferences=None, approver=None, usermodel=None,
                  skill_usage=None, learn: bool = False, fast_path: bool = True,
-                 replay_macros: bool = True) -> None:
+                 replay_macros: bool = True, tool_budget: int = 28,
+                 history_window: int = 10) -> None:
         self.config = config
         self.router = router
         self.bus = bus
         self.safety = safety
         self.memory = memory
         self.max_steps = max_steps
+        # Token thrift: cap how many tool schemas we ship per call (the full set
+        # is ~6k tokens, re-sent every step) and how many past messages we replay.
+        self.tool_budget = tool_budget
+        self.history_window = history_window
         self.on_event = on_event  # optional Callable[[dict], None] for live UIs
         self.reflection = reflection  # learning.Reflection
         self.skills = skills          # skills.SkillManager
@@ -75,6 +81,48 @@ class Agent:
                 self.on_event(event)
             except Exception:
                 pass
+
+    # Everyday tools always offered to the model regardless of the request, so a
+    # multi-step task never loses a staple it might reach for mid-loop.
+    _CORE_TOOLS = frozenset({
+        "open_app", "active_app", "read_screen", "applescript", "shell",
+        "web_search", "web_fetch", "weather", "take_screenshot", "screenshot",
+        "clipboard_read", "clipboard_write", "read_file", "write_file", "list_dir",
+        "remember", "use_skill", "clarify", "notify", "delegate",
+    })
+
+    def _relevant_tool_specs(self, user_input: str) -> list[dict]:
+        """Trim the ~66 tool schemas (~6k tokens, re-sent every step) down to the
+        ones this request plausibly needs: the core staples + any tool whose
+        name/description matches a word in the request, padded to ``tool_budget``
+        by tier order. Falls back to the full set when budgeting is off or the
+        catalogue already fits."""
+        specs = self._tool_specs()
+        budget = getattr(self, "tool_budget", 0) or 0
+        if budget <= 0 or len(specs) <= budget:
+            return specs
+        words = {w for w in re.findall(r"[a-z0-9]+", (user_input or "").lower())
+                 if len(w) > 3}
+        chosen: list[dict] = []
+        seen: set[str] = set()
+
+        def take(s: dict) -> None:
+            name = s["function"]["name"]
+            if name not in seen:
+                seen.add(name)
+                chosen.append(s)
+
+        for s in specs:  # core + keyword matches first (already tier-sorted)
+            fn = s["function"]
+            name = fn["name"]
+            hay = (name + " " + (fn.get("description") or "")).lower()
+            if name in self._CORE_TOOLS or any(w in hay for w in words):
+                take(s)
+        for s in specs:  # pad up to budget with the highest-tier remainder
+            if len(chosen) >= budget:
+                break
+            take(s)
+        return chosen[:budget]
 
     def _tool_specs(self) -> list[dict]:
         specs = self.bus.specs()
@@ -173,7 +221,7 @@ class Agent:
         except Exception:
             pass
 
-        msgs.extend(self.memory.recent(n=20))
+        msgs.extend(self.memory.recent(n=self.history_window))
         msgs.append({"role": "user", "content": user_input})
         return msgs
 
@@ -326,10 +374,13 @@ class Agent:
         hard = force_hard or _looks_hard(user_input)
         guard = LoopGuard(max_steps=self.max_steps * 4)
         ran_steps: list[dict] = []
+        # Pick the tool subset ONCE per turn (stable across the loop) instead of
+        # re-shipping all 66 schemas on every step.
+        tool_specs = self._relevant_tool_specs(user_input)
 
         for _ in range(self.max_steps):
             self._emit({"type": "think", "hard": hard})
-            resp = self.router.chat(messages, tools=self._tool_specs(), hard=hard)
+            resp = self.router.chat(messages, tools=tool_specs, hard=hard)
             content, calls = resp.get("content"), resp.get("tool_calls") or []
 
             if not calls:
