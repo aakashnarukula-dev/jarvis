@@ -42,6 +42,13 @@ export interface ChatRequest {
   attachments?: string[]; // absolute local file paths the agent may read
 }
 
+// GET /api/messages — full conversation history (voice + chat turns)
+export interface ConversationMessage {
+  role: "user" | "assistant";
+  content: string;
+  ts: number;
+}
+
 // GET /api/skills
 export interface Skill {
   name: string;

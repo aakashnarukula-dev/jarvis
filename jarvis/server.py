@@ -388,6 +388,24 @@ def memory(q: str = "", kind: str = "") -> dict:
     return {"facts": facts, "sessions": sessions, "user_card": user_card}
 
 
+@app.get("/api/messages")
+def messages(limit: int = 200) -> list:
+    """Full conversation history (user + assistant turns) for the Chat panel —
+    includes VOICE interactions, since the voice agent writes to the same DB.
+    Light SQLite read so the panel can poll it cheaply."""
+    import sqlite3
+    try:
+        db = sqlite3.connect(str(_config().memory_db))
+        rows = db.execute(
+            "SELECT role, content, ts FROM messages "
+            "WHERE role IN ('user','assistant') ORDER BY id DESC LIMIT ?",
+            (limit,)).fetchall()
+        db.close()
+        return [{"role": r, "content": c, "ts": t} for r, c, t in reversed(rows)]
+    except Exception:
+        return []
+
+
 # --------------------------------------------------------------------------- #
 # Tools                                                                         #
 # --------------------------------------------------------------------------- #

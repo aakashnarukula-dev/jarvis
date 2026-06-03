@@ -4,6 +4,7 @@ import type {
   CanvasState,
   Channel,
   ChatEvent,
+  ConversationMessage,
   Contact,
   Cost,
   GoogleLoginResult,
@@ -92,6 +93,10 @@ export const getSkill = (name: string) =>
 // ── Memory ────────────────────────────────────────────────────────────────
 export const getMemory = (q?: string, kind?: string) =>
   request<MemoryResult>(`/memory${qs({ q, kind })}`);
+
+// ── Conversation history (voice + chat) ─────────────────────────────────────
+export const getConversation = () =>
+  request<ConversationMessage[]>("/messages");
 
 // ── Tools / MCP ───────────────────────────────────────────────────────────
 export const getTools = () => request<Tool[]>("/tools");
