@@ -197,36 +197,33 @@ def run(daemon) -> None:
         0.05, view, "tick:", None, True)
 
     def wake():
-        # Jarvis is ALWAYS listening (continuous VAD) on whatever mic is the
-        # system default — USB if one is connected, else the built-in MacBook
-        # mic. No wake word, no activation sound. Barge-in is built in.
-        from jarvis.voice import mic, vad
+        # Asleep until "Hey Jarvis" (the reliable, noise-robust openWakeWord
+        # detector — no transcription). On wake: a cue, then the VAD session
+        # handles every utterance + barge-in until 5 min of silence, then back to
+        # asleep. Mic = system default (USB if connected, else the built-in).
+        from jarvis.voice import sounds, vad
+        from jarvis.voice.wakeword import WakeWord
 
-        listener = vad.VadListener()
-
-        def _loop():
+        def on_wake():
+            print("[voice] heard 'Hey Jarvis' — waking", flush=True)
             try:
-                listener.run(daemon)
+                sounds.play_wake()  # futuristic 'awake' cue
             except Exception:
                 pass
-        threading.Thread(target=_loop, daemon=True).start()
-
-        # Follow device changes: PortAudio caches the device list/default at init,
-        # so periodically refresh it (while the listener briefly drops the mic via
-        # mic_preempt) — the VAD loop re-resolves the default on its next reopen,
-        # so plugging the USB mic in/out switches the active mic without a restart.
-        while True:
-            time.sleep(12)
             try:
-                mic.mic_preempt.set()
-                time.sleep(0.25)
-                import sounddevice as sd
-                sd._terminate()
-                sd._initialize()
+                vad.VadListener(session_timeout=300).run(daemon)  # blocks until 5-min idle
             except Exception:
                 pass
-            finally:
-                mic.mic_preempt.clear()
+
+        w = WakeWord()
+        if w.available():
+            w.listen(on_wake)
+        else:
+            # no wake-word model installed -> continuous VAD session as a fallback
+            try:
+                vad.VadListener(session_timeout=10 ** 9).run(daemon)
+            except Exception:
+                pass
 
     def watch_trigger():
         # the Desktop backend asks for a listen via this file; we own the mic

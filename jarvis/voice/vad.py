@@ -194,8 +194,9 @@ class VadListener:
         import numpy as np
         import sounddevice as sd
 
-        print("[vad] always-listening on the default mic", flush=True)
+        print("[voice] awake — listening (auto-sleep after 5 min idle)", flush=True)
         self._stop = False
+        self._last_active = time.time()  # start the 5-min session window
         backoff = 1.0
 
         def stopping() -> bool:
@@ -224,12 +225,12 @@ class VadListener:
                             rms = self._rms(frame)
                             speaking = self._speaking(daemon)
 
-                            # auto-sleep: 5 min of no speech since waking -> asleep
-                            if self._awake and not speaking and \
+                            # 5 min of no speech -> end the session, back to "Hey Jarvis"
+                            if not speaking and \
                                     time.time() - self._last_active > self.session_timeout:
-                                self._awake = False
-                                print("[vad] asleep (5 min idle) — say 'Wake up Jarvis'",
+                                print("[voice] session ended (5 min idle) — say 'Hey Jarvis'",
                                       flush=True)
+                                return
 
                             if not is_speech(rms, speaking=speaking):
                                 above = 0.0
@@ -312,35 +313,15 @@ class VadListener:
             _idle()
             return
 
-        # Wake-session gating: asleep until "Wake up Jarvis"; then awake (handle
-        # every utterance) until 5 min of silence.
-        if not self._awake:
-            if not is_wake_phrase(text):
-                print("[vad] (asleep) ignored — say 'Wake up Jarvis' to start", flush=True)
-                _idle()
-                return
-            self._awake = True
-            self._last_active = time.time()
-            print("[vad] woke up — listening (auto-sleep after 5 min idle)", flush=True)
-            try:
-                from jarvis.voice import sounds
-                sounds.play_wake()  # futuristic 'awake' cue
-            except Exception:
-                pass
-            to_handle = strip_wake_phrase(text)  # any command after the wake phrase
-            if len(to_handle) < 2:
-                _idle()
-                return  # just woke; wait for the next utterance
-        else:
-            to_handle = text
-
+        # Active session: handle every utterance and reset the 5-min idle timer.
+        # (Waking from asleep is handled by the "Hey Jarvis" detector upstream.)
         self._last_active = time.time()
 
         # Hand off the think+speak step. We DON'T join it: returning lets the VAD
         # loop reclaim the mic so it can barge in on the spoken reply.
         def _handle() -> None:
             try:
-                daemon.handle_utterance(to_handle)
+                daemon.handle_utterance(text)
             except Exception:
                 pass
 
