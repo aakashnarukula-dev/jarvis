@@ -273,15 +273,21 @@ def run(daemon) -> None:
         # and listens continuously (no "Hey Jarvis" needed). When it's unplugged
         # (the built-in MacBook mic becomes default), Jarvis sleeps. Plugging /
         # unplugging the USB mic is the wake / sleep switch.
+        #
+        # Presence is checked via system_profiler (mic.usb_audio_connected), which
+        # reads CoreAudio directly and — unlike a PortAudio re-scan — is safe to
+        # poll WHILE the audio stream is open. A monitor thread stops the VAD the
+        # moment the mic is unplugged (unplugging doesn't reliably error the
+        # already-open stream, so we can't wait for that).
         import time as _t
 
         from jarvis.voice import mic, sounds, vad
 
         while True:
-            # wait for a USB mic — re-scan PortAudio so a hot-plug is detected
+            # Asleep: cheap PortAudio re-scan to wait for the USB mic (no stream
+            # open here, so refreshing is safe + free of subprocess cost).
             while True:
-                if not mic.mic_preempt.is_set():
-                    mic.refresh_devices()
+                mic.refresh_devices()
                 if vad.usb_mic_present(force=True):
                     break
                 _t.sleep(1.5)
@@ -290,8 +296,22 @@ def run(daemon) -> None:
                 sounds.play_wake()  # futuristic 'awake' cue
             except Exception:
                 pass
+
+            listener = vad.VadListener(require_usb=True)
+
+            def monitor(lst=listener):
+                # Listening: the stream is open so we CAN'T refresh PortAudio;
+                # detect an unplug via system_profiler (CoreAudio, non-disruptive).
+                while not lst._stop:
+                    if not mic.usb_audio_connected():
+                        print("[voice] USB mic unplugged — sleeping", flush=True)
+                        lst.stop()
+                        return
+                    _t.sleep(2.0)
+
+            threading.Thread(target=monitor, daemon=True).start()
             try:
-                vad.VadListener(require_usb=True).run(daemon)  # returns when USB unplugged
+                listener.run(daemon)  # blocks until the monitor stops it
             except Exception:
                 pass
             _t.sleep(0.5)

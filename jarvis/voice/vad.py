@@ -238,15 +238,6 @@ class VadListener:
             if mic.mic_preempt.is_set():
                 time.sleep(0.1)
                 continue
-            # USB-presence mode: re-scan devices on each (re)open and end the
-            # session the moment the USB mic is unplugged. Safe here — no stream
-            # is open at the top of the loop.
-            if self.require_usb:
-                mic.refresh_devices()
-                if not usb_mic_present(force=True):
-                    print("[voice] USB mic unplugged — sleeping", flush=True)
-                    sleep_idle()
-                    return
             try:
                 # Re-resolve on each (re)open so we always use the ACTIVE mic
                 # (USB if connected, else the built-in) and follow device changes.
@@ -331,6 +322,8 @@ class VadListener:
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 30.0)
                 continue
+        # Any exit (e.g. the USB monitor called stop()) leaves the pill idle.
+        sleep_idle()
 
     def _capture_and_handle(self, daemon, stream, src, block, step, leading) -> bool:
         """Record the rest of the utterance on the already-open ``stream`` until

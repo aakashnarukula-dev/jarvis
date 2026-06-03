@@ -45,7 +45,7 @@ class Agent:
     perception, fast-path tool ordering, and macro recording."""
 
     def __init__(self, config: Config, router: ModelRouter, bus: ToolBus,
-                 safety: SafetyGate, memory: Memory, max_steps: int = 6,
+                 safety: SafetyGate, memory: Memory, max_steps: int = 10,
                  on_event=None, *, reflection=None, skills=None, macro=None,
                  perception=None, preferences=None, approver=None, usermodel=None,
                  skill_usage=None, learn: bool = False, fast_path: bool = True,

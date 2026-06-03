@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import threading
+import time
 
 SAMPLE_RATE = 16000  # what whisper + openWakeWord expect
+
+_usb_audio_cache: tuple[float, bool] = (0.0, False)
 
 # Only one capture can own the (often exclusive) input device at a time. The
 # wake-word loop streams continuously; a manual/triggered capture must preempt
@@ -55,6 +59,25 @@ def refresh_devices() -> None:
         sd._initialize()
     except Exception:
         pass
+
+
+def usb_audio_connected() -> bool:
+    """Whether a USB audio (mic) device is connected, via `system_profiler` —
+    which queries CoreAudio directly and does NOT touch PortAudio, so it's safe
+    to poll while an audio stream is open (unlike refresh_devices). Cached ~1s."""
+    global _usb_audio_cache
+    now = time.monotonic()
+    if now - _usb_audio_cache[0] < 1.0:
+        return _usb_audio_cache[1]
+    present = False
+    try:
+        out = subprocess.run(["system_profiler", "SPAudioDataType"],
+                             capture_output=True, text=True, timeout=6).stdout
+        present = "usb" in (out or "").lower()
+    except Exception:
+        present = False
+    _usb_audio_cache = (now, present)
+    return present
 
 
 def input_device_name(device=None) -> str:
