@@ -21,6 +21,21 @@ _STATUS_ITEM = None  # strong refs so the menu-bar item + target survive
 _MENU_TARGET = None
 
 
+_TAG_QUIT_GUI = 42  # menu-item tag so we can grey "Quit Jarvis GUI" when it's gone
+
+
+def _gui_running() -> bool:
+    """True if the Jarvis GUI (Tauri shell) process is alive — even when its
+    window is minimised or hidden. Used to enable/disable 'Quit Jarvis GUI'."""
+    import subprocess
+    try:
+        r = subprocess.run(["pgrep", "-f", "Jarvis.app/Contents"],
+                           capture_output=True)
+        return r.returncode == 0 and bool(r.stdout.strip())
+    except Exception:
+        return False
+
+
 def _gui_on_screen() -> bool:
     """True when the Jarvis GUI window is on screen. Used to dock the voice pill:
     while the GUI is visible it renders the pill in its own titlebar, so we hide
@@ -161,6 +176,14 @@ def run(daemon) -> None:
             else:
                 win.orderFront_(None)
 
+        def validateMenuItem_(self, item):
+            # Cocoa calls this before showing the menu (autoenablesItems). Grey
+            # out "Quit Jarvis GUI" when the GUI isn't running; everything else
+            # is always available.
+            if item.tag() == _TAG_QUIT_GUI:
+                return _gui_running()
+            return True
+
         def pollGui_(self, _timer):
             # Dock-follow: hide this floating pill while the GUI is on screen
             # (its titlebar shows the pill instead); restore it when the GUI is
@@ -238,6 +261,8 @@ def run(daemon) -> None:
     ):
         mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
         mi.setTarget_(target)
+        if sel == "quitGui:":
+            mi.setTag_(_TAG_QUIT_GUI)  # so validateMenuItem_ can grey it when gone
         menu.addItem_(mi)
     _STATUS_ITEM.setMenu_(menu)
 
