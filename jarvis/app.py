@@ -70,6 +70,11 @@ def _register_optional(bus: ToolBus) -> None:
     except Exception:
         pass
     try:
+        from jarvis.tools.weather import WeatherTool
+        tools += [WeatherTool()]  # real live weather (wttr.in, no key)
+    except Exception:
+        pass
+    try:
         from jarvis.tools.google import (
             CalendarCreateTool, CalendarListTool, GmailSearchTool, GmailSendTool,
         )
