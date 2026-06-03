@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 
-# whisper-small via MLX: runs on the Apple Silicon GPU, free, fully on-device.
-_DEFAULT_MODEL = "mlx-community/whisper-small-mlx"
+# whisper-large-v3-turbo via MLX: large-v3 accuracy, multilingual (English +
+# Telugu), fast on the Apple Silicon GPU, free + fully on-device. Override with
+# JARVIS_STT_MODEL (e.g. mlx-community/whisper-small-mlx for lower latency).
+_DEFAULT_MODEL = os.environ.get(
+    "JARVIS_STT_MODEL", "mlx-community/whisper-large-v3-turbo")
 _HINT = "install mlx-whisper for local STT:  pip install mlx-whisper"
 
 # The user speaks only English + Telugu; anything else Whisper "detects" on noise

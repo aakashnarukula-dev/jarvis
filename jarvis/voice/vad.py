@@ -48,11 +48,12 @@ _FRAME_SECONDS = 0.032
 # stays below; actual speech into a USB mic is ~0.2-0.5. 0.018 was far too low —
 # it fired on noise and captured near-silence -> whisper hallucinations.
 _ONSET = 0.09
-# While Jarvis is speaking, its OWN voice leaks back into the mic (~0.14 on
-# built-in speakers). Keep the bar well above that so it doesn't barge in on
-# itself and capture/answer its own words in a loop. A real interruption (you
-# talking over it) is louder.
-_BARGE_IN = 0.24
+# While Jarvis is speaking, its OWN voice leaks back into the mic. Keep the
+# barge-in bar well above that bleed so it doesn't interrupt itself — only your
+# (louder, close-mic) voice should trigger it. On a close-talking USB mic the
+# bleed is low, so this cleanly separates you from Jarvis. (echo-text suppression
+# in the daemon is the backstop if any bleed sneaks through.)
+_BARGE_IN = 0.28
 
 # Speech must stay above the threshold for this long before we treat it as a
 # real onset (debounces a click/pop or a single noisy frame).
@@ -168,9 +169,8 @@ class VadListener:
         # "Hey Jarvis" wake word re-arms instead of looping awake forever.
         self._junk_streak = 0
         self._max_junk = 5
-        # We do NOT listen while Jarvis is speaking, nor for a short cooldown after
-        # (the speaker tail would be captured as a phantom command — the self-reply
-        # loop). No mic-based barge-in as a result; interrupt via the pill/GUI.
+        # Barge-in is ON (you can talk over Jarvis), but we ignore the speaker
+        # tail/echo for a short cooldown right AFTER it stops speaking.
         self._last_spoke = 0.0
         self._post_speech_cooldown = 0.8
 
@@ -265,19 +265,30 @@ class VadListener:
                                 sleep_idle()
                                 return
 
-                            # Stay deaf while Jarvis speaks + a short tail after, so it
-                            # can't hear itself and answer its own words in a loop.
-                            if speaking or (time.time() - self._last_spoke
-                                            < self._post_speech_cooldown):
+                            # Brief cooldown AFTER Jarvis stops speaking, to skip the
+                            # speaker tail/echo. During speech we DO keep listening
+                            # (at the higher barge-in bar) so you can interrupt.
+                            if not speaking and (time.time() - self._last_spoke
+                                                 < self._post_speech_cooldown):
                                 above = 0.0
                                 continue
 
-                            if not is_speech(rms, speaking=False):
+                            # speaking=True raises the bar to _BARGE_IN so Jarvis's
+                            # own bleed doesn't self-trigger — only your (louder,
+                            # close-mic) voice does.
+                            if not is_speech(rms, speaking=speaking):
                                 above = 0.0
                                 continue
                             above += step
                             if above < self.onset_hang:
                                 continue
+
+                            if speaking:  # you talked over Jarvis -> stop it and listen
+                                print("[vad] barge-in (stopping Jarvis)", flush=True)
+                                try:
+                                    daemon.interrupt()
+                                except Exception:
+                                    pass
                             print(f"[vad] speech onset rms={rms:.3f}", flush=True)
                             # We hold mic_lock here; capture the rest on this same
                             # stream, prefixed with the pre-roll so the leading
