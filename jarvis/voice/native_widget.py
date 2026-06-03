@@ -21,10 +21,6 @@ _STATUS_ITEM = None  # strong refs so the menu-bar item + target survive
 _MENU_TARGET = None
 
 
-_TAG_QUIT_GUI = 42    # grey "Quit Jarvis GUI" when the GUI isn't running
-_TAG_OPEN_VOICE = 43  # grey "Open Jarvis Voice" when the GUI (which hosts the pill) is up
-
-
 def _gui_running() -> bool:
     """True if the Jarvis GUI (Tauri shell) process is alive — even when its
     window is minimised or hidden. Used to enable/disable 'Quit Jarvis GUI'."""
@@ -177,14 +173,14 @@ def run(daemon) -> None:
             else:
                 win.orderFront_(None)
 
-        def validateMenuItem_(self, item):
-            # Cocoa calls this before showing the menu (autoenablesItems).
-            tag = item.tag()
-            if tag == _TAG_QUIT_GUI:
-                return _gui_running()  # nothing to quit if the GUI is gone
-            if tag == _TAG_OPEN_VOICE:
-                return not _gui_on_screen()  # pill is in the GUI titlebar already
-            return True
+        def menuNeedsUpdate_(self, _menu):
+            # Called right before the menu opens (we're its delegate). HIDE the
+            # context-irrelevant items rather than greying them.
+            try:
+                self._open_voice_item.setHidden_(_gui_on_screen())  # pill is in GUI titlebar
+                self._quit_gui_item.setHidden_(not _gui_running())  # nothing to quit
+            except Exception:
+                pass
 
         def pollGui_(self, _timer):
             # Dock-follow: hide this floating pill while the GUI is on screen
@@ -252,25 +248,19 @@ def run(daemon) -> None:
     except Exception:
         btn.setTitle_("◉")
     menu = NSMenu.alloc().init()
-    for title, sel, key in (
-        ("Open Jarvis Voice", "openVoice:", "v"),
-        ("Open Jarvis GUI", "openDesktop:", "o"),
-    ):
+
+    def _add(title, sel, key):
         mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
         mi.setTarget_(target)
-        if sel == "openVoice:":
-            mi.setTag_(_TAG_OPEN_VOICE)  # validateMenuItem_ greys it when GUI is up
         menu.addItem_(mi)
+        return mi
+
+    target._open_voice_item = _add("Open Jarvis Voice", "openVoice:", "v")
+    _add("Open Jarvis GUI", "openDesktop:", "o")
     menu.addItem_(NSMenuItem.separatorItem())
-    for title, sel, key in (
-        ("Quit Jarvis GUI", "quitGui:", ""),
-        ("Quit Jarvis Voice", "quitVoice:", "q"),
-    ):
-        mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
-        mi.setTarget_(target)
-        if sel == "quitGui:":
-            mi.setTag_(_TAG_QUIT_GUI)  # so validateMenuItem_ can grey it when gone
-        menu.addItem_(mi)
+    target._quit_gui_item = _add("Quit Jarvis GUI", "quitGui:", "")
+    _add("Quit Jarvis Voice", "quitVoice:", "q")
+    menu.setDelegate_(target)  # menuNeedsUpdate_ hides context-irrelevant items
     _STATUS_ITEM.setMenu_(menu)
 
     NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
