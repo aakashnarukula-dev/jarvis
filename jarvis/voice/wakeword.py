@@ -9,6 +9,8 @@ from jarvis.voice import mic
 _FRAME = 1280
 _MODEL = "hey_jarvis"  # openWakeWord ships a pretrained "Hey Jarvis" model
 _HINT = "install openwakeword for wake-word; or use push-to-talk"
+# Reopen the mic stream this often so a plugged/unplugged device gets re-scanned.
+_RESCAN_SECONDS = 8.0
 
 
 class WakeWord:
@@ -53,12 +55,9 @@ class WakeWord:
             pass
         model = self.model or Model(wakeword_models=[self.model_name])
 
-        device = mic.input_device()
-        src = mic.device_samplerate(device)  # capture native (e.g. 48 kHz), resample to 16 kHz
-        frame_src = max(1, round(_FRAME * src / mic.SAMPLE_RATE))
-
         self._stop = False
         backoff = 1.0
+        last_name = None
         while not self._stop:
             detected = False
             # a manual capture (pill click) wants the device -> stand aside
@@ -66,13 +65,27 @@ class WakeWord:
                 time.sleep(0.1)
                 continue
             try:
+                # Re-scan + re-resolve on every (re)open so a mic plugged or
+                # unplugged AFTER startup is picked up automatically — no restart.
+                mic.refresh_devices()
+                device = mic.input_device()
+                src = mic.device_samplerate(device)  # native rate (e.g. 48 kHz) -> resample
+                frame_src = max(1, round(_FRAME * src / mic.SAMPLE_RATE))
+                name = mic.input_device_name(device)
+                if name != last_name:
+                    print(f"[wake] mic = {name}", flush=True)
+                    last_name = name
                 with mic.mic_lock:  # don't fight a manual capture for the device
                     with sd.InputStream(samplerate=src, channels=1,
                                         dtype="int16", blocksize=frame_src,
                                         device=device) as stream:
                         backoff = 1.0  # mic opened cleanly -> reset
                         _fc, _mlvl = 0, 0.0
+                        t0 = time.monotonic()
                         while not self._stop and not mic.mic_preempt.is_set():
+                            # Periodically reopen so device changes get re-scanned.
+                            if time.monotonic() - t0 > _RESCAN_SECONDS:
+                                break
                             data, _ = stream.read(frame_src)
                             native = np.asarray(data[:, 0], dtype=np.int16)
                             # log the mic level every ~2s: ~0.000 => macOS is

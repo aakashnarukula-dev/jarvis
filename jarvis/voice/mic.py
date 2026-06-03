@@ -27,6 +27,28 @@ def input_device():
     return int(dev) if dev.isdigit() else dev
 
 
+def refresh_devices() -> None:
+    """Force PortAudio to re-scan audio devices so a mic plugged/unplugged AFTER
+    the process started is seen (PortAudio caches the device list — and the
+    default device — at init). Call this only when no stream is open. No-op if
+    sounddevice is missing or the reinit fails."""
+    try:
+        import sounddevice as sd
+        sd._terminate()
+        sd._initialize()
+    except Exception:
+        pass
+
+
+def input_device_name(device=None) -> str:
+    """Human-readable name of the resolved input device (for logging)."""
+    try:
+        import sounddevice as sd
+        return str(sd.query_devices(device, kind="input").get("name", "?"))
+    except Exception:
+        return "?"
+
+
 def device_samplerate(device=None) -> int:
     """Native capture rate of the chosen input device. Most USB mics run at
     48 kHz and PortAudio/CoreAudio refuse to open them at 16 kHz (PaErrorCode

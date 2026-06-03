@@ -29,6 +29,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from collections import deque
 
 from jarvis.voice import mic
 from jarvis.voice.hud import HUDState
@@ -243,9 +244,14 @@ class VadListener:
                                         blocksize=block, device=device) as stream:
                         backoff = 1.0
                         above = 0.0  # seconds of sustained speech so far
+                        # Rolling pre-roll: keep ~0.5 s of audio BEFORE we confirm
+                        # an onset, so the leading syllable (the "Clo-" of "Close")
+                        # isn't clipped during the onset-hang -> better transcripts.
+                        preroll = deque(maxlen=max(2, int(0.5 / step)))
                         while not stopping() and not mic.mic_preempt.is_set():
                             data, _ = stream.read(block)
                             frame = np.asarray(data[:, 0], dtype=np.int16)
+                            preroll.append(frame)
                             rms = self._rms(frame)
                             speaking = self._speaking(daemon)
                             if speaking:
@@ -273,11 +279,12 @@ class VadListener:
                             if above < self.onset_hang:
                                 continue
                             print(f"[vad] speech onset rms={rms:.3f}", flush=True)
-                            # We hold mic_lock here; capture the utterance on this
-                            # same stream so we don't drop the leading syllable to
-                            # a stream re-open, then hand it off.
+                            # We hold mic_lock here; capture the rest on this same
+                            # stream, prefixed with the pre-roll so the leading
+                            # syllable survives, then hand it off.
+                            leading = np.concatenate(list(preroll))
                             real = self._capture_and_handle(daemon, stream, src, block,
-                                                            step, leading=frame)
+                                                            step, leading=leading)
                             if real:
                                 self._junk_streak = 0
                             else:
