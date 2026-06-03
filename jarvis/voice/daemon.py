@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import re
 import threading
+from collections import deque
 from typing import Any
 
 from jarvis.voice.hud import HUD, HUDState
 from jarvis.voice.stt import STT
 from jarvis.voice.tts import TTS
+
+
+def _norm(text: str) -> str:
+    """Lowercase, strip punctuation, collapse whitespace — for comparing a mic
+    capture against what Jarvis just said (echo detection)."""
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()).split())
 
 
 class VoiceDaemon:
@@ -32,6 +40,21 @@ class VoiceDaemon:
         self._turn_lock = threading.Lock()
         self._gen_lock = threading.Lock()
         self._generation = 0
+        # Last few things Jarvis SAID — used to drop mic captures that are just
+        # the speaker echo of its own voice (the self-reply loop).
+        self._recent_spoken: deque[str] = deque(maxlen=6)
+
+    def is_echo(self, text: str) -> bool:
+        """True if a captured utterance is mostly the echo of something Jarvis
+        recently spoke (>=60% of its words appear in a recent reply)."""
+        words = set(_norm(text).split())
+        if not words:
+            return False
+        for said in self._recent_spoken:
+            said_words = set(said.split())
+            if said_words and len(words & said_words) / len(words) >= 0.6:
+                return True
+        return False
 
     def interrupt(self) -> None:
         """Supersede any in-flight turn: bump the generation (so a turn still
@@ -66,6 +89,9 @@ class VoiceDaemon:
                 self.hud.set_state(HUDState.IDLE)
                 return reply
             self.hud.set_state(HUDState.SPEAKING)
+            norm = _norm(reply)
+            if norm:
+                self._recent_spoken.append(norm)  # so we can ignore its echo
             self.tts.speak(reply)
             if my_gen == self._generation:
                 self.hud.set_state(HUDState.IDLE)
@@ -98,7 +124,7 @@ class VoiceDaemon:
             on_chunk=lambda rms: self.hud.set_amplitude(min(1.0, rms * 3.5)))
         text = self.stt.transcribe(audio)
         print(f"[listen] heard: {text!r}", flush=True)
-        if not text:
+        if not text or self.is_echo(text):
             self.hud.set_state(HUDState.IDLE)
             return ""
         return self.handle_utterance(text)

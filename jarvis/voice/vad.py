@@ -167,6 +167,11 @@ class VadListener:
         # "Hey Jarvis" wake word re-arms instead of looping awake forever.
         self._junk_streak = 0
         self._max_junk = 5
+        # We do NOT listen while Jarvis is speaking, nor for a short cooldown after
+        # (the speaker tail would be captured as a phantom command — the self-reply
+        # loop). No mic-based barge-in as a result; interrupt via the pill/GUI.
+        self._last_spoke = 0.0
+        self._post_speech_cooldown = 0.8
 
     def stop(self) -> None:
         self._stop = True
@@ -243,6 +248,8 @@ class VadListener:
                             frame = np.asarray(data[:, 0], dtype=np.int16)
                             rms = self._rms(frame)
                             speaking = self._speaking(daemon)
+                            if speaking:
+                                self._last_spoke = time.time()
 
                             # 5 min of no speech -> end the session, back to "Hey Jarvis"
                             if not speaking and \
@@ -252,23 +259,19 @@ class VadListener:
                                 sleep_idle()
                                 return
 
-                            if not is_speech(rms, speaking=speaking):
+                            # Stay deaf while Jarvis speaks + a short tail after, so it
+                            # can't hear itself and answer its own words in a loop.
+                            if speaking or (time.time() - self._last_spoke
+                                            < self._post_speech_cooldown):
+                                above = 0.0
+                                continue
+
+                            if not is_speech(rms, speaking=False):
                                 above = 0.0
                                 continue
                             above += step
                             if above < self.onset_hang:
                                 continue
-
-                            # Confirmed onset.
-                            if speaking:
-                                print("[vad] barge-in (stopped speaking)", flush=True)
-                                try:
-                                    # Supersede the in-flight turn (cut audio AND
-                                    # invalidate its reply) so we don't end up with
-                                    # two agents answering at once.
-                                    daemon.interrupt()
-                                except Exception:
-                                    pass
                             print(f"[vad] speech onset rms={rms:.3f}", flush=True)
                             # We hold mic_lock here; capture the utterance on this
                             # same stream so we don't drop the leading syllable to
@@ -342,7 +345,9 @@ class VadListener:
             except Exception:
                 pass
 
-        if not text:
+        if not text or daemon.is_echo(text):
+            if text:
+                print("[vad] dropped self-echo", flush=True)
             _idle()
             return False
 

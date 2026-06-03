@@ -394,6 +394,17 @@ def test_handle_utterance_superseded_turn_does_not_speak():
     assert "reply:A" not in tts.spoken  # ...but never spoke (superseded)
 
 
+def test_is_echo_detects_self_reply_not_real_commands():
+    agent = FakeAgent("Sure thing! Please paste the text you would like me to work with.")
+    d = VoiceDaemon(agent, tts=RecordingTTS(), hud=TrackingHUD())
+    d.handle_utterance("do something")  # records what Jarvis spoke
+    # the mic hearing Jarvis's own words back = echo -> dropped
+    assert d.is_echo("Sure thing, please paste the text you'd like me to work with.") is True
+    # a genuine new command is NOT an echo
+    assert d.is_echo("open WhatsApp with Aakash") is False
+    assert d.is_echo("") is False
+
+
 def test_handle_utterance_normal_turn_speaks():
     agent, tts = FakeAgent("hello"), RecordingTTS()
     d = VoiceDaemon(agent, tts=tts, hud=TrackingHUD())
