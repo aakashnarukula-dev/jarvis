@@ -152,6 +152,7 @@ class VadListener:
         silence_seconds: float = 1.0,
         max_seconds: float = 15.0,
         session_timeout: float = 300.0,  # 5 min of no speech -> back to asleep
+        require_usb: bool = False,
     ) -> None:
         self.onset_threshold = onset_threshold
         self.bargein_threshold = bargein_threshold
@@ -159,6 +160,10 @@ class VadListener:
         self.silence_seconds = silence_seconds
         self.max_seconds = max_seconds
         self.session_timeout = session_timeout
+        # USB-presence wake model: listen continuously while a USB mic is
+        # connected, and end (sleep) the moment it's unplugged. Disables the idle
+        # timeout + junk-streak sleep — only the mic going away ends the session.
+        self.require_usb = require_usb
         self._stop = False
         self._worker: threading.Thread | None = None
         # session state: asleep until "Wake up Jarvis"; then awake until 5 min idle
@@ -209,7 +214,8 @@ class VadListener:
         import numpy as np
         import sounddevice as sd
 
-        print("[voice] awake — listening (auto-sleep after 5 min idle)", flush=True)
+        _mode = "until USB unplugged" if self.require_usb else "auto-sleep after 5 min idle"
+        print(f"[voice] awake — listening ({_mode})", flush=True)
         self._stop = False
         self._last_active = time.time()  # start the 5-min session window
         self._junk_streak = 0
@@ -232,6 +238,15 @@ class VadListener:
             if mic.mic_preempt.is_set():
                 time.sleep(0.1)
                 continue
+            # USB-presence mode: re-scan devices on each (re)open and end the
+            # session the moment the USB mic is unplugged. Safe here — no stream
+            # is open at the top of the loop.
+            if self.require_usb:
+                mic.refresh_devices()
+                if not usb_mic_present(force=True):
+                    print("[voice] USB mic unplugged — sleeping", flush=True)
+                    sleep_idle()
+                    return
             try:
                 # Re-resolve on each (re)open so we always use the ACTIVE mic
                 # (USB if connected, else the built-in) and follow device changes.
@@ -257,8 +272,9 @@ class VadListener:
                             if speaking:
                                 self._last_spoke = time.time()
 
-                            # 5 min of no speech -> end the session, back to "Hey Jarvis"
-                            if not speaking and \
+                            # 5 min of no speech -> end the session (Hey-Jarvis model
+                            # only; USB-presence mode listens until the mic is gone).
+                            if not self.require_usb and not speaking and \
                                     time.time() - self._last_active > self.session_timeout:
                                 print("[voice] session ended (5 min idle) — say 'Hey Jarvis'",
                                       flush=True)
@@ -298,7 +314,9 @@ class VadListener:
                                                             step, leading=leading)
                             if real:
                                 self._junk_streak = 0
-                            else:
+                            elif not self.require_usb:
+                                # Hey-Jarvis model: after a noise/echo streak, sleep
+                                # so the wake word re-arms. USB mode keeps listening.
                                 self._junk_streak += 1
                                 if self._junk_streak >= self._max_junk:
                                     print("[voice] only noise/echo — sleeping; "

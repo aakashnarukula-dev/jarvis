@@ -269,33 +269,32 @@ def run(daemon) -> None:
         0.4, target, "pollGui:", None, True)
 
     def wake():
-        # Asleep until "Hey Jarvis" (the reliable, noise-robust openWakeWord
-        # detector — no transcription). On wake: a cue, then the VAD session
-        # handles every utterance + barge-in until 5 min of silence, then back to
-        # asleep. Mic = system default (USB if connected, else the built-in).
-        from jarvis.voice import sounds, vad
-        from jarvis.voice.wakeword import WakeWord
+        # USB mic = "I want to talk". When a USB mic is connected, Jarvis wakes
+        # and listens continuously (no "Hey Jarvis" needed). When it's unplugged
+        # (the built-in MacBook mic becomes default), Jarvis sleeps. Plugging /
+        # unplugging the USB mic is the wake / sleep switch.
+        import time as _t
 
-        def on_wake():
-            print("[voice] heard 'Hey Jarvis' — waking", flush=True)
+        from jarvis.voice import mic, sounds, vad
+
+        while True:
+            # wait for a USB mic — re-scan PortAudio so a hot-plug is detected
+            while True:
+                if not mic.mic_preempt.is_set():
+                    mic.refresh_devices()
+                if vad.usb_mic_present(force=True):
+                    break
+                _t.sleep(1.5)
+            print("[voice] USB mic connected — listening (no wake word)", flush=True)
             try:
                 sounds.play_wake()  # futuristic 'awake' cue
             except Exception:
                 pass
             try:
-                vad.VadListener(session_timeout=300).run(daemon)  # blocks until 5-min idle
+                vad.VadListener(require_usb=True).run(daemon)  # returns when USB unplugged
             except Exception:
                 pass
-
-        w = WakeWord()
-        if w.available():
-            w.listen(on_wake)
-        else:
-            # no wake-word model installed -> continuous VAD session as a fallback
-            try:
-                vad.VadListener(session_timeout=10 ** 9).run(daemon)
-            except Exception:
-                pass
+            _t.sleep(0.5)
 
     def watch_trigger():
         # the Desktop backend asks for a listen via this file; we own the mic
