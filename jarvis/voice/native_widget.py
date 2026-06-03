@@ -139,8 +139,8 @@ def run(daemon) -> None:
             cy = py + PILL_H / 2.0  # vertical centre for the waveform bars
 
             n = 7
-            bw = 2.2          # bar width
-            gap = 7.0         # centre-to-centre spacing (tighter, bars sit nearer)
+            bw = 2.0          # bar width (matches the GUI pill: 2px)
+            gap = 5.0         # centre-to-centre spacing (matches the GUI pill: 2px bar + 3px gap)
             maxbar = PILL_H / 2.0 - 5.0   # half-height cap: total bar <= PILL_H-10
             span = (n - 1) * gap
             # centre the waveform across the whole pill interior (no orb now)
