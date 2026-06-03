@@ -8,10 +8,12 @@ import {
   KeyRound,
   Save,
   Server,
+  Trash2,
   Zap,
 } from "lucide-react";
 import {
   ApiError,
+  deleteSecret,
   getCost,
   getModels,
   getStatus,
@@ -457,6 +459,20 @@ function ProviderKeyRow({
     }
   }
 
+  async function del() {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteSecret(keyEnv);
+      setOpen(false);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to delete key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="rounded border border-border/60 p-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -481,12 +497,22 @@ function ProviderKeyRow({
       </div>
 
       {present ? (
-        <button
-          className="mt-1 text-[10px] text-muted underline-offset-2 hover:text-fg hover:underline"
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? "Cancel" : "Replace key"}
-        </button>
+        <div className="mt-1 flex items-center gap-3">
+          <button
+            className="text-[10px] text-muted underline-offset-2 hover:text-fg hover:underline"
+            onClick={() => setOpen((o) => !o)}
+          >
+            {open ? "Cancel" : "Replace key"}
+          </button>
+          <button
+            className="flex items-center gap-1 text-[10px] text-red-400/80 underline-offset-2 hover:text-red-400 hover:underline disabled:opacity-50"
+            disabled={busy}
+            onClick={() => void del()}
+          >
+            <Trash2 size={10} />
+            Delete key
+          </button>
+        </div>
       ) : null}
 
       {open ? (

@@ -1,20 +1,9 @@
 import { useState } from "react";
-import {
-  KeyRound,
-  Lock,
-  Mic,
-  Plus,
-  ShieldCheck,
-  Trash2,
-  Volume2,
-} from "lucide-react";
+import { Mic, ShieldCheck, Volume2 } from "lucide-react";
 import {
   ApiError,
-  deleteSecret,
   getGoogleStatus,
-  getSecrets,
   googleLogin,
-  setSecret,
   voiceListen,
   voiceSay,
 } from "../lib/api";
@@ -31,181 +20,27 @@ import {
 } from "../components/ui";
 import { ErrorNote, PanelShell } from "./PanelShell";
 
-type Tab = "secrets" | "google" | "voice";
+type Tab = "google" | "voice";
 
 export default function Settings() {
-  const [tab, setTab] = useState<Tab>("secrets");
+  const [tab, setTab] = useState<Tab>("google");
   return (
     <PanelShell
       title="Settings"
-      subtitle="Secrets, Google & voice"
+      subtitle="Google & voice — manage API keys in the Models panel"
       actions={
         <Tabs
           value={tab}
           onChange={(id) => setTab(id as Tab)}
           items={[
-            { id: "secrets", label: "Secrets" },
             { id: "google", label: "Google" },
             { id: "voice", label: "Voice" },
           ]}
         />
       }
     >
-      {tab === "secrets" ? (
-        <SecretsTab />
-      ) : tab === "google" ? (
-        <GoogleTab />
-      ) : (
-        <VoiceTab />
-      )}
+      {tab === "google" ? <GoogleTab /> : <VoiceTab />}
     </PanelShell>
-  );
-}
-
-// ── Secrets ─────────────────────────────────────────────────────────────────
-
-function SecretsTab() {
-  const { data, error, loading, reload } = useAsync(getSecrets);
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim() || !value) return;
-    setBusy(true);
-    setFormError(null);
-    try {
-      await setSecret(name.trim(), value);
-      setName("");
-      setValue("");
-      reload();
-    } catch (err) {
-      setFormError(
-        err instanceof ApiError ? err.message : "Failed to store secret.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onDelete(n: string) {
-    if (
-      !window.confirm(
-        `Delete secret "${n}" from the macOS Keychain? This cannot be undone.`,
-      )
-    )
-      return;
-    setPending(n);
-    try {
-      await deleteSecret(n);
-      reload();
-    } finally {
-      setPending(null);
-    }
-  }
-
-  const names = data?.names ?? [];
-
-  return (
-    <div className="max-w-2xl space-y-4">
-      <Card>
-        <CardHeader
-          title="Add secret"
-          subtitle="Written straight to the macOS Keychain — never shown again"
-          actions={<KeyRound size={15} className="text-accent" />}
-        />
-        <CardBody className="space-y-3">
-          <div className="flex items-start gap-2 rounded-md border border-accent/30 bg-accent/5 px-3 py-2 text-xs text-muted">
-            <Lock size={13} className="mt-0.5 shrink-0 text-accent" />
-            <span>
-              Values are write-only. Jarvis stores them in the{" "}
-              <span className="text-fg">macOS Keychain</span> and the API only
-              ever returns the <span className="text-fg">names</span>. Once
-              saved you cannot read a value back — re-enter it to change it.
-            </span>
-          </div>
-
-          <form onSubmit={add} className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-1 flex-col gap-1">
-              <span className="text-xs text-muted">Name</span>
-              <Input
-                value={name}
-                placeholder="OPENAI_API_KEY"
-                autoCapitalize="off"
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <label className="flex flex-1 flex-col gap-1">
-              <span className="text-xs text-muted">Value (write-only)</span>
-              <Input
-                type="password"
-                value={value}
-                placeholder="••••••••••••"
-                autoComplete="new-password"
-                onChange={(e) => setValue(e.target.value)}
-              />
-            </label>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={busy || !name.trim() || !value}
-            >
-              <Plus size={14} />
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </form>
-
-          {formError ? <ErrorNote error={formError} /> : null}
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader
-          title="Stored secrets"
-          subtitle="Names only — GET /api/secrets"
-          actions={<Badge tone="muted">{names.length}</Badge>}
-        />
-        <CardBody>
-          {error ? (
-            <ErrorNote error={error} />
-          ) : loading ? (
-            <CenteredSpinner />
-          ) : names.length === 0 ? (
-            <p className="py-4 text-center text-xs text-muted">
-              No secrets stored in the Keychain.
-            </p>
-          ) : (
-            <div className="space-y-1">
-              {names.map((n) => (
-                <div
-                  key={n}
-                  className="flex items-center justify-between rounded border border-border/60 px-2.5 py-1.5"
-                >
-                  <code className="flex items-center gap-1.5 text-[13px] text-fg">
-                    <KeyRound size={12} className="text-muted" />
-                    {n}
-                  </code>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    title="Delete secret"
-                    disabled={pending === n}
-                    onClick={() => void onDelete(n)}
-                  >
-                    <Trash2 size={13} />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardBody>
-      </Card>
-    </div>
   );
 }
 
