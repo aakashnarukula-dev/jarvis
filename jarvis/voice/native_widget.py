@@ -177,7 +177,9 @@ def run(daemon) -> None:
             # Called right before the menu opens (we're its delegate). HIDE the
             # context-irrelevant items rather than greying them.
             try:
-                self._open_voice_item.setHidden_(_gui_on_screen())  # pill is in GUI titlebar
+                on_screen = _gui_on_screen()
+                self._open_voice_item.setHidden_(on_screen)  # pill is in GUI titlebar
+                self._quit_voice_item.setHidden_(on_screen)  # voice quit hidden while GUI up
                 self._quit_gui_item.setHidden_(not _gui_running())  # nothing to quit
             except Exception:
                 pass
@@ -259,7 +261,7 @@ def run(daemon) -> None:
     _add("Open Jarvis GUI", "openDesktop:", "o")
     menu.addItem_(NSMenuItem.separatorItem())
     target._quit_gui_item = _add("Quit Jarvis GUI", "quitGui:", "")
-    _add("Quit Jarvis Voice", "quitVoice:", "q")
+    target._quit_voice_item = _add("Quit Jarvis Voice", "quitVoice:", "q")
     menu.setDelegate_(target)  # menuNeedsUpdate_ hides context-irrelevant items
     _STATUS_ITEM.setMenu_(menu)
 
