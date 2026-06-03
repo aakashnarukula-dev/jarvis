@@ -181,7 +181,9 @@ def run(daemon) -> None:
                 self._open_voice_item.setHidden_(voice_visible)  # already open -> hide "Open"
                 self._quit_voice_item.setHidden_(on_screen)  # voice quit hidden while GUI up
                 self._open_gui_item.setHidden_(on_screen)    # already open -> hide "Open"
-                self._quit_gui_item.setHidden_(not _gui_running())  # nothing to quit
+                running = _gui_running()
+                self._toggle_gui_item.setHidden_(not running)  # only toggle a running GUI
+                self._quit_gui_item.setHidden_(not running)  # nothing to quit
             except Exception:
                 pass
 
@@ -202,6 +204,24 @@ def run(daemon) -> None:
 
         def openDesktop_(self, _sender):
             threading.Thread(target=_open_desktop, daemon=True).start()
+
+        def toggleGui_(self, _sender):
+            # Show/hide the GUI window WITHOUT quitting it. On screen -> hide the
+            # app; otherwise bring it forward (launching it if needed).
+            def _toggle():
+                import subprocess
+                from pathlib import Path
+                if _gui_on_screen():
+                    subprocess.run(
+                        ["osascript", "-e",
+                         'tell application "System Events" to set visible of '
+                         '(every process whose name is "Jarvis") to false'],
+                        capture_output=True)
+                else:
+                    subprocess.run(
+                        ["open", str(Path.home() / "Applications" / "Jarvis.app")],
+                        capture_output=True)
+            threading.Thread(target=_toggle, daemon=True).start()
 
         def quitVoice_(self, _sender):
             NSApplication.sharedApplication().terminate_(None)
@@ -262,6 +282,7 @@ def run(daemon) -> None:
 
     target._open_voice_item = _add("Open Jarvis Voice", "openVoice:", "v")
     target._open_gui_item = _add("Open Jarvis GUI", "openDesktop:", "o")
+    target._toggle_gui_item = _add("Show / Hide Jarvis GUI", "toggleGui:", "h")
     menu.addItem_(NSMenuItem.separatorItem())
     target._quit_gui_item = _add("Quit Jarvis GUI", "quitGui:", "")
     target._quit_voice_item = _add("Quit Jarvis Voice", "quitVoice:", "q")
