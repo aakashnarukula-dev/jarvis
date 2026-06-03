@@ -21,7 +21,8 @@ _STATUS_ITEM = None  # strong refs so the menu-bar item + target survive
 _MENU_TARGET = None
 
 
-_TAG_QUIT_GUI = 42  # menu-item tag so we can grey "Quit Jarvis GUI" when it's gone
+_TAG_QUIT_GUI = 42    # grey "Quit Jarvis GUI" when the GUI isn't running
+_TAG_OPEN_VOICE = 43  # grey "Open Jarvis Voice" when the GUI (which hosts the pill) is up
 
 
 def _gui_running() -> bool:
@@ -177,11 +178,12 @@ def run(daemon) -> None:
                 win.orderFront_(None)
 
         def validateMenuItem_(self, item):
-            # Cocoa calls this before showing the menu (autoenablesItems). Grey
-            # out "Quit Jarvis GUI" when the GUI isn't running; everything else
-            # is always available.
-            if item.tag() == _TAG_QUIT_GUI:
-                return _gui_running()
+            # Cocoa calls this before showing the menu (autoenablesItems).
+            tag = item.tag()
+            if tag == _TAG_QUIT_GUI:
+                return _gui_running()  # nothing to quit if the GUI is gone
+            if tag == _TAG_OPEN_VOICE:
+                return not _gui_on_screen()  # pill is in the GUI titlebar already
             return True
 
         def pollGui_(self, _timer):
@@ -256,6 +258,8 @@ def run(daemon) -> None:
     ):
         mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
         mi.setTarget_(target)
+        if sel == "openVoice:":
+            mi.setTag_(_TAG_OPEN_VOICE)  # validateMenuItem_ greys it when GUI is up
         menu.addItem_(mi)
     menu.addItem_(NSMenuItem.separatorItem())
     for title, sel, key in (
