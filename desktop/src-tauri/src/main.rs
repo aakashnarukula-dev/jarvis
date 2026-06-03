@@ -87,6 +87,11 @@ fn main() {
         )
         .manage(BackendProcess::default())
         .setup(move |app| {
+            // Dock-less "summoned panel": no dock icon (the menu-bar waveform is
+            // the single Jarvis presence). Opened from the menu-bar item / ⌘⇧J.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             // 1) Spawn the Python backend as a child process.
             app.state::<BackendProcess>().spawn();
 
@@ -95,8 +100,11 @@ fn main() {
                 eprintln!("[jarvis] failed to register global shortcut: {e}");
             }
 
-            // No system tray: the always-on voice agent owns the single menu-bar
-            // icon. This is a normal dock app (⌘⇧J shows/hides; closing quits it).
+            // 3) Bring the window to the front (Accessory apps don't auto-activate).
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
