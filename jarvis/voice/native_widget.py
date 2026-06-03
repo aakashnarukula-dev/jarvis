@@ -222,7 +222,7 @@ def run(daemon) -> None:
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
     scr = NSScreen.mainScreen().frame()
     x = (scr.size.width - W) / 2.0
-    y = scr.size.height - 120  # near the top
+    y = scr.size.height - H  # top-center, sitting in the menu-bar row (still draggable)
     win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
         NSMakeRect(x, y, W, H), NSWindowStyleMaskBorderless, NSBackingStoreBuffered, False)
     win.setOpaque_(False)
