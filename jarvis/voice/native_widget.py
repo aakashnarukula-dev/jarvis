@@ -132,22 +132,15 @@ def run(daemon) -> None:
             pill.setLineWidth_(1.0)
             pill.stroke()
 
-            ocx, ocy = px + 9 + 8, py + PILL_H / 2.0
-            orb = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(ocx - 8, ocy - 8, 16, 16))
-            rgba((0.11, 0.22, 0.31), 1.0).set()
-            orb.fill()
-            if active:
-                inner = NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(ocx - 4, ocy - 4, 8, 8))
-                rgba(col, 0.95).set()
-                inner.fill()
+            cy = py + PILL_H / 2.0  # vertical centre for the waveform bars
 
             n = 7
             bw = 2.2          # bar width
             gap = 7.0         # centre-to-centre spacing (tighter, bars sit nearer)
             maxbar = PILL_H / 2.0 - 5.0   # half-height cap: total bar <= PILL_H-10
             span = (n - 1) * gap
-            # centre the cluster in the area between the orb and the right edge
-            area_l = ocx + 12
+            # centre the waveform across the whole pill interior (no orb now)
+            area_l = px + 10
             area_r = px + PILL_W - 10
             bx0 = area_l + max(0.0, (area_r - area_l - span) / 2.0)
             rgba(col, 0.95).set()
@@ -160,7 +153,7 @@ def run(daemon) -> None:
                 h = max(1.3, maxbar * v)
                 x = bx0 + i * gap
                 NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                    NSMakeRect(x, ocy - h, bw, h * 2), 1, 1).fill()
+                    NSMakeRect(x, cy - h, bw, h * 2), 1, 1).fill()
 
     class MenuTarget(NSObject):
         def listen_(self, _sender):
@@ -180,6 +173,7 @@ def run(daemon) -> None:
                 on_screen = _gui_on_screen()
                 self._open_voice_item.setHidden_(on_screen)  # pill is in GUI titlebar
                 self._quit_voice_item.setHidden_(on_screen)  # voice quit hidden while GUI up
+                self._open_gui_item.setHidden_(on_screen)    # already open -> hide "Open"
                 self._quit_gui_item.setHidden_(not _gui_running())  # nothing to quit
             except Exception:
                 pass
@@ -258,7 +252,7 @@ def run(daemon) -> None:
         return mi
 
     target._open_voice_item = _add("Open Jarvis Voice", "openVoice:", "v")
-    _add("Open Jarvis GUI", "openDesktop:", "o")
+    target._open_gui_item = _add("Open Jarvis GUI", "openDesktop:", "o")
     menu.addItem_(NSMenuItem.separatorItem())
     target._quit_gui_item = _add("Quit Jarvis GUI", "quitGui:", "")
     target._quit_voice_item = _add("Quit Jarvis Voice", "quitVoice:", "q")

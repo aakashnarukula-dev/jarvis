@@ -65,14 +65,6 @@ export function VoicePill() {
         borderColor: active ? col : "rgba(255,255,255,0.10)",
       }}
     >
-      <span
-        className="flex h-3.5 w-3.5 items-center justify-center rounded-full"
-        style={{ background: "rgba(28,56,79,1)" }}
-      >
-        {active && (
-          <span className="h-2 w-2 rounded-full" style={{ background: col }} />
-        )}
-      </span>
       <span className="flex h-[14px] items-center gap-[3px]">
         {REST.map((_, i) => (
           <span
