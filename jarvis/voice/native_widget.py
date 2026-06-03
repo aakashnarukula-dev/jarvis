@@ -195,6 +195,10 @@ def run(daemon) -> None:
             elif (not present) and (not win.isVisible()):
                 win.orderFront_(None)
 
+        def openVoice_(self, _sender):
+            # Voice is always running; "open" = surface its floating widget.
+            self._win.orderFront_(None)
+
         def openDesktop_(self, _sender):
             threading.Thread(target=_open_desktop, daemon=True).start()
 
@@ -247,9 +251,8 @@ def run(daemon) -> None:
         btn.setTitle_("◉")
     menu = NSMenu.alloc().init()
     for title, sel, key in (
-        ("Listen", "listen:", "l"),
-        ("Open Jarvis", "openDesktop:", "o"),
-        ("Show / Hide Widget", "toggleWidget:", "h"),
+        ("Open Jarvis Voice", "openVoice:", "v"),
+        ("Open Jarvis GUI", "openDesktop:", "o"),
     ):
         mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
         mi.setTarget_(target)
