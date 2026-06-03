@@ -138,6 +138,11 @@ def match_command(text: str):
         app = m.group(1).strip()
         if 1 <= len(app) <= 40:
             return ("tool", ("open_app", {"app": app}))
+    m = re.match(r"^(?:close|quit|exit)\s+(?:the\s+)?(.+?)(?:\s+app)?$", raw, re.I)
+    if m:
+        app = m.group(1).strip()
+        if 1 <= len(app) <= 40:
+            return ("tool", ("close_app", {"app": app}))
     if re.match(r"^(?:take\s+(?:a\s+)?)?screenshot$", low):
         return ("tool", ("take_screenshot", {}))
     if re.match(r"^(?:what(?:'s| is)\s+the\s+time|what\s+time\s+is\s+it)$", low):

@@ -111,9 +111,10 @@ class WakeWord:
                                 break
             except Exception:
                 # mic blocked (no permission) / device gone: back off instead of
-                # spinning a flood of CoreAudio -50 errors, then retry.
+                # spinning a flood of CoreAudio errors, then retry. Cap low so a
+                # reconnected mic is picked up within a few seconds, not 30.
                 time.sleep(backoff)
-                backoff = min(backoff * 2, 30.0)
+                backoff = min(backoff * 2, 4.0)
                 continue
             if detected and not self._stop:
                 try:

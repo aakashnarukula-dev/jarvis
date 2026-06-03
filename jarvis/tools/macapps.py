@@ -96,6 +96,42 @@ class OpenAppTool(Tool):
             return ToolResult(ok=False, error=str(e))
 
 
+class CloseAppTool(Tool):
+    name = "close_app"
+    description = (
+        "Close / quit a running macOS application by name. A partial name works "
+        "— 'Photoshop' resolves to 'Adobe Photoshop 2026'. Use this to close apps."
+    )
+    input_schema = {
+        "type": "object",
+        "properties": {
+            "app": {"type": "string", "description": "Application name, e.g. 'Safari' or 'Photoshop'."},
+        },
+        "required": ["app"],
+    }
+
+    def risk(self, args: dict[str, Any]) -> Risk:
+        return Risk.AUTO
+
+    def run(self, args: dict[str, Any]) -> ToolResult:
+        app = args["app"]
+        name = app
+        match = _find_app(app)  # resolve "Photoshop" -> "Adobe Photoshop 2026"
+        if match:
+            name = os.path.basename(match)[:-4]
+        # AppleScript quit is graceful (lets the app prompt to save unsaved work).
+        result = _run_osascript(f'tell application "{_escape(name)}" to quit')
+        if result.ok:
+            return ToolResult(ok=True, output=f"Closed {name}")
+        # Fallback for apps that don't take the quit Apple event: ask System Events.
+        fb = _run_osascript(
+            f'tell application "System Events" to '
+            f'tell (every process whose name contains "{_escape(name)}") to quit')
+        if fb.ok:
+            return ToolResult(ok=True, output=f"Closed {name}")
+        return ToolResult(ok=False, error=result.error or fb.error or "could not close app")
+
+
 class NotificationTool(Tool):
     name = "notify"
     description = "Show a macOS notification banner with a title and message."

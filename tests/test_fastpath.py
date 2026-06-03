@@ -5,8 +5,17 @@ from jarvis.fastpath import (
     MacroCache,
     ToolTier,
     choose_tier,
+    match_command,
     tier_for,
 )
+
+
+def test_fastpath_open_and_close_apps_skip_the_llm():
+    assert match_command("open Photoshop") == ("tool", ("open_app", {"app": "Photoshop"}))
+    assert match_command("close Photoshop") == ("tool", ("close_app", {"app": "Photoshop"}))
+    assert match_command("quit Safari") == ("tool", ("close_app", {"app": "Safari"}))
+    # a non-trivial / compound request falls through to the LLM (returns None)
+    assert match_command("close Photoshop and email me the file") is None
 
 
 def test_tier_for_local():

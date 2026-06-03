@@ -3,11 +3,12 @@ from __future__ import annotations
 import importlib.util
 import os
 
-# whisper-large-v3-turbo via MLX: large-v3 accuracy, multilingual (English +
-# Telugu), fast on the Apple Silicon GPU, free + fully on-device. Override with
-# JARVIS_STT_MODEL (e.g. mlx-community/whisper-small-mlx for lower latency).
+# whisper-small via MLX: best speed/accuracy on this M4 — benchmarked at ~0.4s
+# vs 3.5s (medium) / 6.5s (large-v3-turbo), and the pre-roll fix solved the
+# clipped-leading-word errors that looked like a model problem. Free, on-device,
+# multilingual (English/Telugu). Override with JARVIS_STT_MODEL.
 _DEFAULT_MODEL = os.environ.get(
-    "JARVIS_STT_MODEL", "mlx-community/whisper-large-v3-turbo")
+    "JARVIS_STT_MODEL", "mlx-community/whisper-small-mlx")
 _HINT = "install mlx-whisper for local STT:  pip install mlx-whisper"
 
 # The user speaks only English + Telugu; anything else Whisper "detects" on noise

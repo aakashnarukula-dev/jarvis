@@ -85,7 +85,7 @@ class Agent:
     # Everyday tools always offered to the model regardless of the request, so a
     # multi-step task never loses a staple it might reach for mid-loop.
     _CORE_TOOLS = frozenset({
-        "open_app", "active_app", "read_screen", "applescript", "shell",
+        "open_app", "close_app", "active_app", "read_screen", "applescript", "shell",
         "web_search", "web_fetch", "weather", "take_screenshot", "screenshot",
         "clipboard_read", "clipboard_write", "read_file", "write_file", "list_dir",
         "remember", "use_skill", "clarify", "notify", "delegate",

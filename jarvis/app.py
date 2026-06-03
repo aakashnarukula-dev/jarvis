@@ -33,11 +33,11 @@ def _register_optional(bus: ToolBus) -> None:
     tools: list = []
     try:
         from jarvis.tools.macapps import (
-            CalendarEventTool, CreateNoteTool, NotificationTool,
+            CalendarEventTool, CloseAppTool, CreateNoteTool, NotificationTool,
             OpenAppTool, SendIMessageTool,
         )
-        tools += [OpenAppTool(), NotificationTool(), CreateNoteTool(),
-                  CalendarEventTool(), SendIMessageTool()]
+        tools += [OpenAppTool(), CloseAppTool(), NotificationTool(),
+                  CreateNoteTool(), CalendarEventTool(), SendIMessageTool()]
     except Exception:
         pass
     try:

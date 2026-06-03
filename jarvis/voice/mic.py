@@ -19,12 +19,29 @@ def available() -> bool:
 
 
 def input_device():
-    """Mic to use: JARVIS_MIC_DEVICE (index or name substring) if set, else the
-    system default. Lets you target a USB mic without making it the default."""
+    """Mic to use: JARVIS_MIC_DEVICE (index or name substring) if set; else a
+    connected USB mic (preferred — close-talking); else the system default.
+
+    We target the USB mic EXPLICITLY by name (not via the system default) so a
+    disconnect/reconnect is picked up even when macOS doesn't switch the default
+    input automatically."""
     dev = os.environ.get("JARVIS_MIC_DEVICE")
-    if not dev:
-        return None
-    return int(dev) if dev.isdigit() else dev
+    if dev:
+        return int(dev) if dev.isdigit() else dev
+    return _usb_input_device()  # USB mic name, or None -> system default
+
+
+def _usb_input_device():
+    """Name of a connected USB input device, or None if there isn't one."""
+    try:
+        import sounddevice as sd
+        for d in sd.query_devices():
+            if int(d.get("max_input_channels", 0)) > 0 and \
+                    "usb" in str(d.get("name", "")).lower():
+                return str(d["name"])
+    except Exception:
+        pass
+    return None
 
 
 def refresh_devices() -> None:
