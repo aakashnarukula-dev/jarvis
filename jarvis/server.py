@@ -236,6 +236,14 @@ async def chat(body: dict) -> StreamingResponse:
         reply = await fut
         if reply:
             yield _sse({"type": "token", "text": reply})
+            # Speak the answer out loud too (works even with the mic unplugged —
+            # TTS doesn't need the mic). Non-blocking so the stream finishes now.
+            if reply.strip() and _speak_chat_enabled():
+                import threading
+
+                from jarvis.voice.tts import TTS
+                threading.Thread(
+                    target=lambda r=reply: TTS().speak(r), daemon=True).start()
         yield _sse({"type": "done", "reply": reply or ""})
 
     return StreamingResponse(gen(), media_type="text/event-stream")
@@ -1091,3 +1099,35 @@ def voice_say(body: dict) -> dict:
     except Exception:
         pass
     return {"ok": True}
+
+
+def _speak_chat_path():
+    from jarvis.config import HOME
+    return HOME / "speak_chat.json"
+
+
+def _speak_chat_enabled() -> bool:
+    """Whether typed chat replies are also spoken aloud (default: on)."""
+    import json
+    try:
+        return bool(json.loads(_speak_chat_path().read_text()).get("enabled", True))
+    except Exception:
+        return True  # default ON — the user asked for it to talk back
+
+
+@app.get("/api/voice/speak-chat")
+def voice_speak_chat_get() -> dict:
+    return {"enabled": _speak_chat_enabled()}
+
+
+@app.post("/api/voice/speak-chat")
+def voice_speak_chat_set(body: dict) -> dict:
+    import json
+    enabled = bool((body or {}).get("enabled", True))
+    try:
+        p = _speak_chat_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"enabled": enabled}))
+    except Exception:
+        pass
+    return {"enabled": enabled}
