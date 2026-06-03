@@ -6,6 +6,10 @@ import importlib.util
 _DEFAULT_MODEL = "mlx-community/whisper-small-mlx"
 _HINT = "install mlx-whisper for local STT:  pip install mlx-whisper"
 
+# The user speaks only English + Telugu; anything else Whisper "detects" on noise
+# is a hallucination and gets dropped.
+_ALLOWED_LANGS = frozenset({"en", "te"})
+
 
 class STT:
     """Local speech-to-text via mlx-whisper (Apple Silicon, free, private).
@@ -46,6 +50,12 @@ class STT:
             logprob_threshold=-1.0,
             no_speech_threshold=0.6,
         )
+        # The user only speaks English/Telugu. Noise often decodes to a stock
+        # caption in some OTHER language (e.g. Japanese "ご視聴ありがとうございました")
+        # — if Whisper detected a language outside en/te, it's a hallucination.
+        lang = str(result.get("language") or "").lower()
+        if lang and lang not in _ALLOWED_LANGS:
+            return ""
         text = (result.get("text") or "").strip()
         return "" if _is_hallucination(text) else text
 

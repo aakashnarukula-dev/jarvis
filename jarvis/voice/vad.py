@@ -212,6 +212,15 @@ class VadListener:
         def stopping() -> bool:
             return self._stop or (stop is not None and stop.is_set())
 
+        def sleep_idle() -> None:
+            # Leave the pill in its IDLE (dim) look when the session ends, so it
+            # never gets stuck showing the cyan "listening" colour while asleep.
+            try:
+                from jarvis.voice.hud import HUDState as _HS
+                daemon.hud.set_state(_HS.IDLE)
+            except Exception:
+                pass
+
         while not stopping():
             # A manual capture (pill click / listen trigger) wants the device.
             if mic.mic_preempt.is_set():
@@ -240,6 +249,7 @@ class VadListener:
                                     time.time() - self._last_active > self.session_timeout:
                                 print("[voice] session ended (5 min idle) — say 'Hey Jarvis'",
                                       flush=True)
+                                sleep_idle()
                                 return
 
                             if not is_speech(rms, speaking=speaking):
@@ -272,6 +282,7 @@ class VadListener:
                                 if self._junk_streak >= self._max_junk:
                                     print("[voice] only noise/echo — sleeping; "
                                           "say 'Hey Jarvis' to wake", flush=True)
+                                    sleep_idle()
                                     return
                             above = 0.0
             except Exception:

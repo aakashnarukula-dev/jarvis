@@ -139,6 +139,25 @@ def test_stt_transcribe_skips_empty_audio(monkeypatch):
     assert called["n"] == 0                     # mlx-whisper never touched
 
 
+def test_stt_rejects_non_english_telugu_language(monkeypatch):
+    import sys
+    import types
+    # Whisper "detects" Japanese on noise -> must be dropped (user speaks en/te).
+    ja = types.SimpleNamespace(
+        transcribe=lambda audio, path_or_hf_repo=None, **kw: {
+            "text": "ご視聴ありがとうございました", "language": "ja"})
+    monkeypatch.setitem(sys.modules, "mlx_whisper", ja)
+    stt = STT()
+    monkeypatch.setattr(stt, "available", lambda: True)
+    assert stt.transcribe([0.2] * 4000) == ""
+
+    te = types.SimpleNamespace(
+        transcribe=lambda audio, path_or_hf_repo=None, **kw: {
+            "text": "open notes", "language": "te"})
+    monkeypatch.setitem(sys.modules, "mlx_whisper", te)
+    assert stt.transcribe([0.2] * 4000) == "open notes"  # Telugu kept
+
+
 def test_stt_construct_does_not_import_backend():
     STT()  # constructing never imports mlx_whisper
 
