@@ -43,6 +43,10 @@ class VoiceDaemon:
         # Last few things Jarvis SAID — used to drop mic captures that are just
         # the speaker echo of its own voice (the self-reply loop).
         self._recent_spoken: deque[str] = deque(maxlen=6)
+        # The state the pill returns to between utterances. While awake/listening
+        # (USB mic connected) the VAD sets this to LISTENING so the widget stays
+        # lit; it's IDLE (dim) only when asleep.
+        self.resting_state = HUDState.IDLE
 
     def is_echo(self, text: str) -> bool:
         """True if a captured utterance is mostly the echo of something Jarvis
@@ -81,12 +85,12 @@ class VoiceDaemon:
         # (the LLM call isn't cancellable), but it won't speak once superseded.
         with self._turn_lock:
             if my_gen != self._generation:  # a newer utterance already arrived
-                self.hud.set_state(HUDState.IDLE)
+                self.hud.set_state(self.resting_state)
                 return ""
             self.hud.set_state(HUDState.THINKING)
             reply = self.agent.run(text)
             if my_gen != self._generation:  # superseded while we were thinking
-                self.hud.set_state(HUDState.IDLE)
+                self.hud.set_state(self.resting_state)
                 return reply
             self.hud.set_state(HUDState.SPEAKING)
             norm = _norm(reply)
@@ -94,7 +98,7 @@ class VoiceDaemon:
                 self._recent_spoken.append(norm)  # so we can ignore its echo
             self.tts.speak(reply)
             if my_gen == self._generation:
-                self.hud.set_state(HUDState.IDLE)
+                self.hud.set_state(self.resting_state)  # back to lit (awake) / dim (asleep)
             return reply
 
     def listen_once(self, wav_path: str) -> str:

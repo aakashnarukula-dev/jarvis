@@ -10,8 +10,8 @@ import math
 import threading
 import time
 
-W, H = 150, 46
-PILL_W, PILL_H = 138, 34
+W, H = 108, 46
+PILL_W, PILL_H = 96, 34
 _COL = {
     "idle": (0.40, 0.45, 0.53), "listening": (0.27, 0.91, 1.0),
     "thinking": (0.61, 0.55, 1.0), "speaking": (1.0, 0.82, 0.48),

@@ -220,16 +220,23 @@ class VadListener:
         self._last_active = time.time()  # start the 5-min session window
         self._junk_streak = 0
         backoff = 1.0
+        # Awake: keep the pill LIT (listening) between utterances so you can see
+        # it's on. handle_utterance returns to this resting state after replying.
+        try:
+            daemon.resting_state = HUDState.LISTENING
+            daemon.hud.set_state(HUDState.LISTENING)
+        except Exception:
+            pass
 
         def stopping() -> bool:
             return self._stop or (stop is not None and stop.is_set())
 
         def sleep_idle() -> None:
-            # Leave the pill in its IDLE (dim) look when the session ends, so it
-            # never gets stuck showing the cyan "listening" colour while asleep.
+            # Asleep: dim the pill (and reset the resting state) so it never gets
+            # stuck showing the lit "listening" colour while the mic is unplugged.
             try:
-                from jarvis.voice.hud import HUDState as _HS
-                daemon.hud.set_state(_HS.IDLE)
+                daemon.resting_state = HUDState.IDLE
+                daemon.hud.set_state(HUDState.IDLE)
             except Exception:
                 pass
 
@@ -370,7 +377,8 @@ class VadListener:
 
         def _idle() -> None:
             try:
-                daemon.hud.set_state(HUDState.IDLE)
+                # back to the resting look (lit while awake, dim while asleep)
+                daemon.hud.set_state(getattr(daemon, "resting_state", HUDState.IDLE))
             except Exception:
                 pass
 

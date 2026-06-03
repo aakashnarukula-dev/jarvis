@@ -43,7 +43,7 @@ export function VoicePill() {
         const rest = REST[i] / 14;
         const live = Math.abs(Math.sin(t * 7 + i * 0.9));
         const v = Math.min(1, rest * 0.4 + 0.6 * live * amp);
-        bar.style.height = `${Math.max(2, 14 * v)}px`;
+        bar.style.height = `${Math.max(3, 22 * v)}px`;
       }
       raf = requestAnimationFrame(loop);
     };
@@ -59,13 +59,13 @@ export function VoicePill() {
       type="button"
       onClick={() => voiceListen().catch(() => {})}
       title={`Jarvis Voice — ${state} (click to listen)`}
-      className="pointer-events-auto flex items-center gap-2 rounded-full border px-2.5 py-[3px] transition-colors"
+      className="pointer-events-auto flex items-center rounded-full border px-2 py-[3px] transition-colors"
       style={{
         background: "rgba(13,18,28,0.72)",
         borderColor: active ? col : "rgba(255,255,255,0.10)",
       }}
     >
-      <span className="flex h-[14px] items-center gap-[3px]">
+      <span className="flex h-[22px] items-center gap-[3px]">
         {REST.map((_, i) => (
           <span
             key={i}
@@ -73,7 +73,7 @@ export function VoicePill() {
               barsRef.current[i] = el;
             }}
             className="w-[2px] rounded-full"
-            style={{ height: "3px", background: col }}
+            style={{ height: "4px", background: col }}
           />
         ))}
       </span>
