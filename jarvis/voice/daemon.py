@@ -25,14 +25,51 @@ class VoiceDaemon:
         self.tts = tts or TTS()
         self.stt = stt or STT()
         self.hud = hud or HUD()
+        # Turn serialization. The Agent holds shared conversation state, so two
+        # overlapping run()s corrupt it AND double-speak. We allow exactly one
+        # turn at a time; a newer utterance bumps `_generation` to supersede an
+        # older one (barge-in = "answer my new thing, drop the old reply").
+        self._turn_lock = threading.Lock()
+        self._gen_lock = threading.Lock()
+        self._generation = 0
+
+    def interrupt(self) -> None:
+        """Supersede any in-flight turn: bump the generation (so a turn still
+        generating won't speak its now-stale reply) and cut current speech.
+        Called the instant a barge-in onset is detected."""
+        with self._gen_lock:
+            self._generation += 1
+        try:
+            self.tts.stop()
+        except Exception:
+            pass
 
     def handle_utterance(self, text: str) -> str:
-        self.hud.set_state(HUDState.THINKING)
-        reply = self.agent.run(text)
-        self.hud.set_state(HUDState.SPEAKING)
-        self.tts.speak(reply)
-        self.hud.set_state(HUDState.IDLE)
-        return reply
+        # Claim this turn. Bumping first means any older in-flight turn is now
+        # superseded and will bail before speaking.
+        with self._gen_lock:
+            self._generation += 1
+            my_gen = self._generation
+        try:
+            self.tts.stop()  # cut any audio still playing from the previous turn
+        except Exception:
+            pass
+        # One turn at a time. If an older turn is still generating we wait for it
+        # (the LLM call isn't cancellable), but it won't speak once superseded.
+        with self._turn_lock:
+            if my_gen != self._generation:  # a newer utterance already arrived
+                self.hud.set_state(HUDState.IDLE)
+                return ""
+            self.hud.set_state(HUDState.THINKING)
+            reply = self.agent.run(text)
+            if my_gen != self._generation:  # superseded while we were thinking
+                self.hud.set_state(HUDState.IDLE)
+                return reply
+            self.hud.set_state(HUDState.SPEAKING)
+            self.tts.speak(reply)
+            if my_gen == self._generation:
+                self.hud.set_state(HUDState.IDLE)
+            return reply
 
     def listen_once(self, wav_path: str) -> str:
         """Transcribe a wav recording, then handle it end-to-end."""

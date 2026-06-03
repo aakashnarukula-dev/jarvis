@@ -65,7 +65,7 @@ def main() -> None:
         import os
         import uvicorn
         port = int(os.environ.get("JARVIS_SERVE_PORT", "8765"))
-        print(f"Jarvis Desktop backend on http://127.0.0.1:{port} — Ctrl-C to stop.")
+        print(f"Jarvis GUI backend on http://127.0.0.1:{port} — Ctrl-C to stop.")
         uvicorn.run("jarvis.server:app", host="127.0.0.1", port=port)
     elif cmd == "dashboard":
         from jarvis.dashboard import run
@@ -103,12 +103,12 @@ def main() -> None:
         if cmd == "install-app":
             path = build_app()
             print(f"created {path}")
-            print("Launch it once (open -a Jarvis) and re-grant Accessibility + "
-                  "Microphone to 'Jarvis' in System Settings — Privacy. The old "
-                  "'python3.13' entry can be removed.")
+            print("Launch it once (open -a 'Jarvis Voice') and re-grant Accessibility "
+                  "+ Microphone to 'Jarvis Voice' in System Settings — Privacy. Any "
+                  "old 'Jarvis' / 'python3.13' entry can be removed.")
         else:
             remove_app()
-            print("removed Jarvis.app")
+            print("removed Jarvis Voice.app")
     elif cmd in ("install-agent", "uninstall-agent"):
         from jarvis.launchagent import install_all, uninstall_all
         if cmd == "install-agent":

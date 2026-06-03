@@ -21,8 +21,29 @@ _STATUS_ITEM = None  # strong refs so the menu-bar item + target survive
 _MENU_TARGET = None
 
 
+def _gui_on_screen() -> bool:
+    """True when the Jarvis GUI window is on screen. Used to dock the voice pill:
+    while the GUI is visible it renders the pill in its own titlebar, so we hide
+    this floating one; when the GUI is closed/minimised we show it again."""
+    try:
+        from Quartz import (
+            CGWindowListCopyWindowInfo, kCGNullWindowID,
+            kCGWindowListOptionOnScreenOnly,
+        )
+        wins = CGWindowListCopyWindowInfo(
+            kCGWindowListOptionOnScreenOnly, kCGNullWindowID) or []
+        for w in wins:
+            if w.get("kCGWindowOwnerName") == "Jarvis":
+                b = w.get("kCGWindowBounds", {}) or {}
+                if b.get("Height", 0) > 200:  # the main window, not chrome
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 def _open_desktop() -> None:
-    """Launch the Jarvis Desktop (Tauri) GUI from the menu-bar menu. Prefers the
+    """Launch the Jarvis GUI (Tauri) from the menu-bar menu. Prefers the
     installed .app, falls back to the built dev binary, then `tauri dev`."""
     import os
     import subprocess
@@ -31,7 +52,7 @@ def _open_desktop() -> None:
     import jarvis
 
     repo = Path(jarvis.__file__).resolve().parent.parent
-    app = Path.home() / "Applications" / "Jarvis Desktop.app"
+    app = Path.home() / "Applications" / "Jarvis.app"
     debug_bin = repo / "desktop" / "src-tauri" / "target" / "debug" / "jarvis-desktop"
     try:
         if app.exists():
@@ -140,11 +161,34 @@ def run(daemon) -> None:
             else:
                 win.orderFront_(None)
 
+        def pollGui_(self, _timer):
+            # Dock-follow: hide this floating pill while the GUI is on screen
+            # (its titlebar shows the pill instead); restore it when the GUI is
+            # closed/minimised. Authoritative over manual Show/Hide.
+            win = self._win
+            present = _gui_on_screen()
+            if present and win.isVisible():
+                win.orderOut_(None)
+            elif (not present) and (not win.isVisible()):
+                win.orderFront_(None)
+
         def openDesktop_(self, _sender):
             threading.Thread(target=_open_desktop, daemon=True).start()
 
-        def quit_(self, _sender):
+        def quitVoice_(self, _sender):
             NSApplication.sharedApplication().terminate_(None)
+
+        def quitGui_(self, _sender):
+            # Quit ONLY the Jarvis GUI (this voice agent keeps running). Kills the
+            # Tauri shell + the Python backend it spawned.
+            def _kill():
+                import subprocess
+                for pat in ("Jarvis.app/Contents", "jarvis serve"):
+                    try:
+                        subprocess.run(["pkill", "-f", pat], capture_output=True)
+                    except Exception:
+                        pass
+            threading.Thread(target=_kill, daemon=True).start()
 
     app = NSApplication.sharedApplication()
     app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
@@ -181,20 +225,27 @@ def run(daemon) -> None:
     menu = NSMenu.alloc().init()
     for title, sel, key in (
         ("Listen", "listen:", "l"),
-        ("Open Jarvis Desktop", "openDesktop:", "o"),
+        ("Open Jarvis", "openDesktop:", "o"),
         ("Show / Hide Widget", "toggleWidget:", "h"),
     ):
         mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
         mi.setTarget_(target)
         menu.addItem_(mi)
     menu.addItem_(NSMenuItem.separatorItem())
-    q = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Quit Jarvis", "quit:", "q")
-    q.setTarget_(target)
-    menu.addItem_(q)
+    for title, sel, key in (
+        ("Quit Jarvis GUI", "quitGui:", ""),
+        ("Quit Jarvis Voice", "quitVoice:", "q"),
+    ):
+        mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
+        mi.setTarget_(target)
+        menu.addItem_(mi)
     _STATUS_ITEM.setMenu_(menu)
 
     NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
         0.05, view, "tick:", None, True)
+    # poll the GUI window so the floating pill auto-docks (hide while GUI open)
+    NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+        0.4, target, "pollGui:", None, True)
 
     def wake():
         # Asleep until "Hey Jarvis" (the reliable, noise-robust openWakeWord

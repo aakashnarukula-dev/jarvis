@@ -243,7 +243,10 @@ class VadListener:
                             if speaking:
                                 print("[vad] barge-in (stopped speaking)", flush=True)
                                 try:
-                                    daemon.tts.stop()
+                                    # Supersede the in-flight turn (cut audio AND
+                                    # invalidate its reply) so we don't end up with
+                                    # two agents answering at once.
+                                    daemon.interrupt()
                                 except Exception:
                                     pass
                             print(f"[vad] speech onset rms={rms:.3f}", flush=True)

@@ -276,6 +276,9 @@ class RecordingTTS:
         self.spoken.append(text)
         return True
 
+    def stop(self) -> None:
+        pass
+
 
 class TrackingHUD(HUD):
     def __init__(self) -> None:
@@ -324,6 +327,49 @@ def test_daemon_defaults_construct_without_optional_deps():
     assert isinstance(d.tts, TTS)
     assert isinstance(d.stt, STT)
     assert isinstance(d.hud, HUD)
+
+
+def test_handle_utterance_superseded_turn_does_not_speak():
+    """Barge-in regression: if a new utterance supersedes one that's still
+    generating, the old turn must NOT speak its stale reply (no two agents
+    answering at once)."""
+    import threading
+    import time
+
+    gate = threading.Event()
+
+    class GatedAgent:
+        def __init__(self):
+            self.seen: list[str] = []
+
+        def run(self, text: str) -> str:
+            self.seen.append(text)
+            gate.wait(2.0)  # block inside the turn until released
+            return f"reply:{text}"
+
+    agent, tts = GatedAgent(), RecordingTTS()
+    d = VoiceDaemon(agent, tts=tts, hud=TrackingHUD())
+
+    t = threading.Thread(target=lambda: d.handle_utterance("A"), daemon=True)
+    t.start()
+    for _ in range(400):  # wait until turn A is inside agent.run
+        if agent.seen:
+            break
+        time.sleep(0.005)
+
+    d.interrupt()   # barge-in: supersede A
+    gate.set()      # let A's run() finish — it should now bail before speaking
+    t.join(2.0)
+
+    assert agent.seen == ["A"]          # A did run...
+    assert "reply:A" not in tts.spoken  # ...but never spoke (superseded)
+
+
+def test_handle_utterance_normal_turn_speaks():
+    agent, tts = FakeAgent("hello"), RecordingTTS()
+    d = VoiceDaemon(agent, tts=tts, hud=TrackingHUD())
+    assert d.handle_utterance("hi") == "hello"
+    assert tts.spoken == ["hello"]  # an un-superseded turn speaks normally
 
 
 def test_daemon_menubar_raises_clear_error_when_rumps_missing(monkeypatch):

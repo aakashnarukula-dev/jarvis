@@ -1,4 +1,4 @@
-"""FastAPI backend for Jarvis Desktop (Tauri + React).
+"""FastAPI backend for Jarvis GUI (Tauri + React).
 
 A localhost-only HTTP/SSE surface over the existing Jarvis Python core. Every
 ``/api/*`` endpoint in docs/desktop-spec.md is wired to a real core module; this
@@ -30,7 +30,7 @@ from jarvis.fastpath import tier_for
 # App + CORS                                                                    #
 # --------------------------------------------------------------------------- #
 
-app = FastAPI(title="Jarvis Desktop API")
+app = FastAPI(title="Jarvis GUI API")
 
 app.add_middleware(
     CORSMiddleware,

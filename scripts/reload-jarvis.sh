@@ -13,8 +13,8 @@ if [[ "$1" == "--build" ]]; then
   cd "$REPO/desktop"
   npm run build >/dev/null 2>&1
   npm run tauri build >/dev/null 2>&1
-  rm -rf "$HOME/Applications/Jarvis Desktop.app"
-  cp -R "src-tauri/target/release/bundle/macos/Jarvis Desktop.app" "$HOME/Applications/"
+  rm -rf "$HOME/Applications/Jarvis Desktop.app" "$HOME/Applications/Jarvis GUI.app"
+  cp -R "src-tauri/target/release/bundle/macos/Jarvis.app" "$HOME/Applications/"
   echo "[reload] rebuilt + reinstalled."
 fi
 
@@ -22,10 +22,10 @@ fi
 launchctl kickstart -k "gui/$UID_/com.jarvis.voice" >/dev/null 2>&1 && echo "[reload] voice agent restarted"
 
 # 2) Desktop GUI — relaunch re-spawns the `jarvis serve` backend with latest code
-if pgrep -f "Jarvis Desktop.app" >/dev/null 2>&1; then
-  pkill -f "Jarvis Desktop.app" 2>/dev/null; pkill -f "jarvis serve" 2>/dev/null; sleep 1
-  open "$HOME/Applications/Jarvis Desktop.app" && echo "[reload] Desktop app relaunched"
+if pgrep -f "Jarvis.app/Contents" >/dev/null 2>&1; then
+  pkill -f "Jarvis.app/Contents" 2>/dev/null; pkill -f "jarvis serve" 2>/dev/null; sleep 1
+  open "$HOME/Applications/Jarvis.app" && echo "[reload] Jarvis relaunched"
 else
-  echo "[reload] Desktop app not running (skipped); open it from Spotlight when needed"
+  echo "[reload] Jarvis not running (skipped); open it from the menu bar when needed"
 fi
 echo "[reload] done."

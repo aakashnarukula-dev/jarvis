@@ -1,7 +1,7 @@
-"""Build a minimal `Jarvis.app` bundle so macOS shows "Jarvis" (not
-"python3.13") in the menu bar, Force-Quit, and the Privacy permission lists.
+"""Build a minimal `Jarvis Voice.app` bundle so macOS shows "Jarvis Voice"
+(not "python3.13") in the menu bar, Force-Quit, and the Privacy permission lists.
 
-    python -m jarvis install-app     # create ~/Applications/Jarvis.app
+    python -m jarvis install-app     # create ~/Applications/Jarvis Voice.app
     python -m jarvis uninstall-app
 """
 
@@ -15,8 +15,11 @@ from pathlib import Path
 
 import jarvis
 
-APP_DIR = Path.home() / "Applications"
-APP = APP_DIR / "Jarvis.app"
+# The voice agent lives OUTSIDE ~/Applications so the user sees a single "Jarvis"
+# app (the GUI). It's a background LSUIElement agent launched by the LaunchAgent;
+# macOS still lists it as "Jarvis Voice" in the Privacy panes (name, not path).
+APP_DIR = Path.home() / "Library" / "Application Support" / "Jarvis"
+APP = APP_DIR / "Jarvis Voice.app"
 _BUNDLE_ID = "com.jarvis.app"
 _REPO = Path(jarvis.__file__).resolve().parent.parent
 
@@ -40,8 +43,8 @@ _INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 
 def _gui_python() -> Path:
     """The framework's GUI python binary. We copy THIS into the bundle so the
-    running interpreter lives inside Jarvis.app — that's what makes macOS show
-    "Jarvis" (not "python3.13") in Accessibility/Mic permissions. (rumps would
+    running interpreter lives inside Jarvis Voice.app — that's what makes macOS
+    show "Jarvis Voice" (not "python3.13") in Accessibility/Mic permissions. (rumps would
     otherwise re-exec the framework's Python.app.)"""
     cand = Path(sys.base_prefix) / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
     return cand if cand.exists() else Path(sys.executable).resolve()

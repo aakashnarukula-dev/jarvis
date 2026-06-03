@@ -29,8 +29,8 @@ _PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 def _program_args(label: str) -> list[str]:
-    """The voice agent runs the interpreter INSIDE Jarvis.app so macOS shows
-    "Jarvis" (not "python3.13") in Accessibility/Mic. Headless agents run the
+    """The voice agent runs the interpreter INSIDE Jarvis Voice.app so macOS shows
+    "Jarvis Voice" (not "python3.13") in Accessibility/Mic. Headless agents run the
     venv python directly."""
     if label == "com.jarvis.voice":
         from jarvis.appbundle import executable_path
@@ -88,7 +88,7 @@ def unload(label: str, dest_dir: Path | None = None) -> None:
 
 def install_all() -> list[str]:
     from jarvis.appbundle import build_app
-    build_app()  # the voice agent launches via Jarvis.app (named "Jarvis")
+    build_app()  # the voice agent launches via Jarvis Voice.app (named "Jarvis Voice")
     out = []
     for label in AGENTS:
         out.append(str(install(label)))

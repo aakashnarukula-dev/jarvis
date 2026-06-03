@@ -51,6 +51,17 @@ impl BackendProcess {
     }
 }
 
+/// Make sure the always-on "Jarvis Voice" agent is running. Opening the single
+/// "Jarvis" app should bring up BOTH the GUI and the voice widget — the voice
+/// agent is a login LaunchAgent, but if the user quit it we kickstart it here.
+#[cfg(target_os = "macos")]
+fn ensure_voice_agent() {
+    let _ = Command::new("sh")
+        .arg("-c")
+        .arg("launchctl kickstart gui/$(id -u)/com.jarvis.voice")
+        .spawn();
+}
+
 /// Toggle the main window's visibility (used by the ⌘⇧J global shortcut).
 fn toggle_main(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -94,6 +105,10 @@ fn main() {
 
             // 1) Spawn the Python backend as a child process.
             app.state::<BackendProcess>().spawn();
+
+            // 1b) One "Jarvis" = GUI + voice: ensure the voice agent is up too.
+            #[cfg(target_os = "macos")]
+            ensure_voice_agent();
 
             // 2) Register the global show/hide shortcut.
             if let Err(e) = app.global_shortcut().register(toggle_shortcut) {

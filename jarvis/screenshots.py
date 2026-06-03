@@ -1,5 +1,5 @@
 """ScreenshotX integration: launch the user's ScreenshotX app and surface the
-images it saves to ~/Desktop/ScreenshotX inside the Jarvis Desktop GUI.
+images it saves to ~/Desktop/ScreenshotX inside the Jarvis GUI.
 
 The `take_screenshot` tool calls ``launch()``; the GUI's Screenshots panel reads
 ``/api/screenshots`` (list) and ``/api/screenshots/file`` (bytes).
