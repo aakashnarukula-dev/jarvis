@@ -50,13 +50,28 @@ class STT:
         return "" if _is_hallucination(text) else text
 
 
+# Coherent phrases Whisper invents from silence/room tone (it was trained on
+# YouTube, so quiet audio decodes to these stock captions). They'd otherwise be
+# treated as real commands and keep the listening session awake on noise alone.
+_HALLUCINATION_PHRASES = frozenset({
+    "thank you", "thank you.", "thanks for watching", "thank you for watching",
+    "thanks for watching!", "thank you for watching!", "please subscribe",
+    "like and subscribe", "see you next time", "i'll see you next time",
+    "you", "bye", "bye-bye", "okay", "ok", "so", ".", "..", "...",
+    "subtitles by the amara.org community", "subscribe", "thanks", "thank you so much",
+})
+
+
 def _is_hallucination(text: str) -> bool:
     """Whisper repeats a token when fed silence/noise: "qake qake qake…" (word
-    loop) or "akeakeake…" (char loop). Reject those so they never reach the
-    agent or memory."""
+    loop) or "akeakeake…" (char loop). It also invents stock YouTube captions
+    ("thank you for watching"). Reject those so they never reach the agent,
+    memory, or the idle timer."""
     t = (text or "").strip()
     if not t:
         return False
+    if t.lower().strip(" .!?,") in _HALLUCINATION_PHRASES:
+        return True
     words = t.split()
     if len(words) >= 6:
         from collections import Counter

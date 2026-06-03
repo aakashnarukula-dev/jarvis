@@ -143,6 +143,16 @@ def test_stt_construct_does_not_import_backend():
     STT()  # constructing never imports mlx_whisper
 
 
+def test_stt_rejects_youtube_hallucination_phrases():
+    from jarvis.voice.stt import _is_hallucination
+    for phrase in ("Thank you for watching!", "thanks for watching", "you",
+                   "Please subscribe", "Thank you."):
+        assert _is_hallucination(phrase) is True
+    # real commands are NOT rejected
+    for phrase in ("open WhatsApp", "what's the weather", "thank you for opening Notes"):
+        assert _is_hallucination(phrase) is False
+
+
 # ---- mic -------------------------------------------------------------------
 
 def test_mic_available_reflects_sounddevice(monkeypatch):

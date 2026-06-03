@@ -47,7 +47,11 @@ _FRAME_SECONDS = 0.032
 # stays below; actual speech into a USB mic is ~0.2-0.5. 0.018 was far too low —
 # it fired on noise and captured near-silence -> whisper hallucinations.
 _ONSET = 0.09
-_BARGE_IN = 0.14
+# While Jarvis is speaking, its OWN voice leaks back into the mic (~0.14 on
+# built-in speakers). Keep the bar well above that so it doesn't barge in on
+# itself and capture/answer its own words in a loop. A real interruption (you
+# talking over it) is louder.
+_BARGE_IN = 0.24
 
 # Speech must stay above the threshold for this long before we treat it as a
 # real onset (debounces a click/pop or a single noisy frame).
@@ -158,6 +162,11 @@ class VadListener:
         # session state: asleep until "Wake up Jarvis"; then awake until 5 min idle
         self._awake = False
         self._last_active = 0.0
+        # Consecutive captures that produced no real command (empty / hallucinated
+        # / echo). After a few in a row it's just noise — end the session so the
+        # "Hey Jarvis" wake word re-arms instead of looping awake forever.
+        self._junk_streak = 0
+        self._max_junk = 5
 
     def stop(self) -> None:
         self._stop = True
@@ -197,6 +206,7 @@ class VadListener:
         print("[voice] awake — listening (auto-sleep after 5 min idle)", flush=True)
         self._stop = False
         self._last_active = time.time()  # start the 5-min session window
+        self._junk_streak = 0
         backoff = 1.0
 
         def stopping() -> bool:
@@ -253,8 +263,16 @@ class VadListener:
                             # We hold mic_lock here; capture the utterance on this
                             # same stream so we don't drop the leading syllable to
                             # a stream re-open, then hand it off.
-                            self._capture_and_handle(daemon, stream, src, block, step,
-                                                     leading=frame)
+                            real = self._capture_and_handle(daemon, stream, src, block,
+                                                            step, leading=frame)
+                            if real:
+                                self._junk_streak = 0
+                            else:
+                                self._junk_streak += 1
+                                if self._junk_streak >= self._max_junk:
+                                    print("[voice] only noise/echo — sleeping; "
+                                          "say 'Hey Jarvis' to wake", flush=True)
+                                    return
                             above = 0.0
             except Exception:
                 # Mic blocked / device vanished: back off instead of spinning a
@@ -264,9 +282,10 @@ class VadListener:
                 backoff = min(backoff * 2, 30.0)
                 continue
 
-    def _capture_and_handle(self, daemon, stream, src, block, step, leading) -> None:
+    def _capture_and_handle(self, daemon, stream, src, block, step, leading) -> bool:
         """Record the rest of the utterance on the already-open ``stream`` until
         ~``silence_seconds`` of quiet, transcribe, then handle it end-to-end.
+        Returns True if a real command was heard (False for empty/hallucinated).
 
         Runs the think+speak step on a worker thread so the surrounding VAD loop
         regains the mic immediately and can barge in on the reply."""
@@ -314,7 +333,7 @@ class VadListener:
 
         if not text:
             _idle()
-            return
+            return False
 
         # Active session: handle every utterance and reset the 5-min idle timer.
         # (Waking from asleep is handled by the "Hey Jarvis" detector upstream.)
@@ -330,3 +349,4 @@ class VadListener:
 
         self._worker = threading.Thread(target=_handle, daemon=True)
         self._worker.start()
+        return True

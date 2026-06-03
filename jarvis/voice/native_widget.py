@@ -171,7 +171,10 @@ def run(daemon) -> None:
             # context-irrelevant items rather than greying them.
             try:
                 on_screen = _gui_on_screen()
-                self._open_voice_item.setHidden_(on_screen)  # pill is in GUI titlebar
+                # "Jarvis Voice is open" = the pill is showing — floating, or docked
+                # in the GUI titlebar while the GUI is up.
+                voice_visible = on_screen or self._win.isVisible()
+                self._open_voice_item.setHidden_(voice_visible)  # already open -> hide "Open"
                 self._quit_voice_item.setHidden_(on_screen)  # voice quit hidden while GUI up
                 self._open_gui_item.setHidden_(on_screen)    # already open -> hide "Open"
                 self._quit_gui_item.setHidden_(not _gui_running())  # nothing to quit
