@@ -64,26 +64,12 @@ CATALOG: list[dict] = [
     {"id": "mistral/mistral-large-latest", "label": "Mistral Large",
      "provider": "Mistral", "key_env": "MISTRAL_API_KEY", "local": False,
      "note": ""},
-    # Ollama Cloud — free tier when signed in
+    # Ollama Cloud — the ONLY free model kept: reliable tool-calling, ~13s.
+    # Local (llama3.2/qwen2.5/mistral) and the other cloud free models were
+    # removed — unusable for agentic work here (no tool calls / too slow / N/A).
     {"id": "ollama_chat/gpt-oss:120b-cloud", "label": "GPT-OSS 120B (cloud)",
      "provider": "Ollama Cloud", "key_env": "OLLAMA_API_KEY", "local": False,
-     "note": "free tier (signed in)"},
-    {"id": "ollama_chat/qwen3:235b-cloud", "label": "Qwen3 235B (cloud)",
-     "provider": "Ollama Cloud", "key_env": "OLLAMA_API_KEY", "local": False,
-     "note": "free tier (signed in)"},
-    {"id": "ollama_chat/deepseek-v3.1:671b-cloud", "label": "DeepSeek V3.1 (cloud)",
-     "provider": "Ollama Cloud", "key_env": "OLLAMA_API_KEY", "local": False,
-     "note": "free tier (signed in)"},
-    # Ollama Local — fully local, private, free
-    {"id": "ollama_chat/llama3.2", "label": "Llama 3.2 (local)",
-     "provider": "Ollama Local", "key_env": None, "local": True,
-     "note": "fully local, private, free"},
-    {"id": "ollama_chat/qwen2.5", "label": "Qwen 2.5 (local)",
-     "provider": "Ollama Local", "key_env": None, "local": True,
-     "note": "fully local, private, free"},
-    {"id": "ollama_chat/mistral", "label": "Mistral (local)",
-     "provider": "Ollama Local", "key_env": None, "local": True,
-     "note": "fully local, private, free"},
+     "note": "free tier (signed in) — the only reliable free model"},
 ]
 
 # Fast lookup id -> key_env (built once at import).

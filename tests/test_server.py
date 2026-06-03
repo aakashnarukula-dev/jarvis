@@ -423,8 +423,8 @@ def test_models_get_includes_catalog_with_key_status(client, no_keys):
     fields = {"id", "label", "provider", "key_env", "local", "note", "key_present"}
     assert all(fields <= set(e) for e in cat)
     by_id = {e["id"]: e for e in cat}
-    # local Ollama needs no key -> always present; proprietary w/o key -> absent
-    assert by_id["ollama_chat/llama3.2"]["key_present"] is True
+    # gpt-oss cloud is the kept free model; proprietary w/o key -> absent
+    assert "ollama_chat/gpt-oss:120b-cloud" in by_id
     assert by_id["gemini/gemini-2.5-flash"]["key_present"] is False
     assert body["keys"]["GEMINI_API_KEY"] is False
 

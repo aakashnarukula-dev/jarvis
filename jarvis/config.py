@@ -24,11 +24,11 @@ def _detect_models() -> tuple[str, str]:
     if os.environ.get("OPENAI_API_KEY"):
         return (cheap or "gpt-4o-mini", strong or "gpt-4o")
     # ollama_chat/ (not ollama/) is the chat endpoint LiteLLM uses for tool calling.
-    # Default: local model for the cheap/private 90%, an Ollama Cloud model (free
-    # tier, tool-capable) for the hard tier. Both overridable via env.
-    cheap_local = os.environ.get("JARVIS_OLLAMA_MODEL", "ollama_chat/llama3.2")
-    strong_cloud = os.environ.get("JARVIS_OLLAMA_STRONG", "ollama_chat/gpt-oss:120b-cloud")
-    return (cheap or cheap_local, strong or strong_cloud)
+    # Local models proved unusable for tool-calling here, so the free default for
+    # BOTH tiers is the Ollama Cloud gpt-oss:120b (free tier, reliable tools).
+    cheap_default = os.environ.get("JARVIS_OLLAMA_MODEL", "ollama_chat/gpt-oss:120b-cloud")
+    strong_default = os.environ.get("JARVIS_OLLAMA_STRONG", "ollama_chat/gpt-oss:120b-cloud")
+    return (cheap or cheap_default, strong or strong_default)
 
 
 @dataclass
