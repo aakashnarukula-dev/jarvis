@@ -169,10 +169,14 @@ async def chat(body: dict) -> StreamingResponse:
     if isinstance(attachments, list):
         paths = [str(p) for p in attachments if str(p).strip()]
         if paths:
+            import os
+            lines = [f"- {p}  ({'folder' if os.path.isdir(p) else 'file'})"
+                     for p in paths]
             text = (
-                "[The user attached these local files — read them with your "
-                "file/pdf/image tools if relevant:\n"
-                + "\n".join(paths)
+                "[The user attached these local paths. Inspect them with your "
+                "tools if relevant: read a FILE with your file/pdf/image tools; "
+                "for a FOLDER, list it with list_dir and read the files inside.\n"
+                + "\n".join(lines)
                 + "\n]\n\n"
                 + text
             )
@@ -1048,6 +1052,19 @@ def voice_dictate() -> dict:
             return {"text": text}
         _t.sleep(0.2)
     return {"text": ""}  # nothing transcribed / no voice agent running
+
+
+@app.get("/api/path/info")
+def path_info(path: str) -> dict:
+    """Whether a chat attachment path is a folder or a file (the webview can't
+    stat the filesystem). Used to show a folder icon for folder attachments."""
+    import os
+    p = os.path.expanduser(path or "")
+    try:
+        return {"exists": os.path.exists(p), "is_dir": os.path.isdir(p),
+                "name": os.path.basename(p.rstrip("/")) or p}
+    except Exception:
+        return {"exists": False, "is_dir": False, "name": os.path.basename(p)}
 
 
 @app.get("/api/file")

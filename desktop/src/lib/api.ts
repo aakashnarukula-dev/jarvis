@@ -180,6 +180,12 @@ export const dictate = () =>
 export const fileSrc = (path: string) =>
   `${BASE}/file?path=${encodeURIComponent(path)}`;
 
+/** Is an attachment path a folder or a file? (the webview can't stat paths). */
+export const pathInfo = (path: string) =>
+  request<{ exists: boolean; is_dir: boolean; name: string }>(
+    `/path/info${qs({ path })}`,
+  );
+
 // ── Live Canvas / A2UI ────────────────────────────────────────────────────
 export const getCanvas = () => request<CanvasState>("/canvas");
 export const setCanvas = (body: SetCanvasRequest) =>
