@@ -6,3 +6,8 @@ venv/
 .pytest_cache/
 .DS_Store
 .jarvis/
+
+# local env files (never commit secrets)
+.env
+.env.local
+.env.*.local
