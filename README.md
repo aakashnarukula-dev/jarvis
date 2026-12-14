@@ -115,9 +115,15 @@ or **Fira Code** for the intended look. The web dashboard loads JetBrains Mono i
 
 ## Test
 
+For the desktop client, run `npm ci && npm run build` from `desktop/` to verify the locked build tooling.
+
 ```bash
-pytest          # 464 tests
+python -m pip install -e '.[dev]'
+python -m pytest
 ```
+
+The development dependencies include NumPy for the speech recognition test
+fixtures. The full voice runtime is only required to use the voice features.
 
 ## Vs OpenClaw / Hermes
 
